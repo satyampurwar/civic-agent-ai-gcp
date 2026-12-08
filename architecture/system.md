@@ -1,0 +1,60 @@
+# CivicAgent AI — System Architecture
+
+Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
+**planned / local-tested / cloud-tested / optional-not-built**. As of Phase 0
+every component below is **planned**; only the generated ADK scaffold exists.
+
+## Request, data and control planes
+
+```mermaid
+flowchart TD
+    U[Authenticated demo user] --> E[Private Cloud Run API / optional API Gateway]
+    E --> O[FastAPI + ADK supervisor]
+    O --> K[Knowledge specialist]
+    O --> Q[Analytics specialist]
+    O --> L[Lookup specialist]
+    O --> P[Proposal specialist]
+    K --> B[Agent Retrieval collection: exact vector search]
+    Q --> V[BigQuery authorized analytical view]
+    L --> M[Private Cloud Run MCP server]
+    M --> V
+    O --> G[Gemini inference]
+    K --> G
+    P --> S[Private action policy service: propose only for machine caller]
+    H[Authenticated human approver] --> S
+    S --> F[Firestore proposals, approvals and mock tickets]
+    O --> F2[Separate Firestore session DB]
+    N[NYC Open Data] --> C[Cloud Storage immutable snapshot]
+    C --> EV[Eventarc Storage finalized events]
+    EV --> W[Private Cloud Run ingestion worker]
+    W --> B
+    W --> V0[BigQuery raw and curated tables]
+    V0 --> V
+    W --> G
+    W --> F3[Ingestion checkpoint DB]
+    O -.-> T[Cloud Logging / Trace / Monitoring]
+    M -.-> T
+    S -.-> T
+    W -.-> T
+```
+
+## Key decisions
+
+- **Agent Retrieval** (formerly Vector Search 2.0) is the only vector store
+  (exact KNN). BigQuery is used exclusively for structured analytics.
+- **Firestore named databases** isolate `sessions`, `actions` and `ingestion`
+  state. The orchestrator has no access to the `actions` database.
+- **Action policy service**: machine identity may only propose; a separately
+  verified human approver approves. Self-approval is rejected.
+- **Separate service accounts** per workload; no service account keys.
+- **Cloud Run first** for the stable demo; Agent Runtime, A2A and Model Armor
+  are P1 thin slices.
+
+## Scaffold baseline (Phase 0)
+
+Generated with `agents-cli` 1.17.0 (`agent-starter-pack create -a adk -d cloud_run`):
+`adk_python` base template, Cloud Run target, in-memory sessions, GitHub Actions
+CI/CD, `service_account` Cloud Run identity, region `us-central1`. It provides
+`app/agent.py` (`root_agent`, `app`), `app/fast_api_app.py` (ADK FastAPI + A2A
+routes), `Dockerfile`, `deployment/terraform/` and `.github/workflows/`. These
+are unreviewed for IAM/cost and must not be applied before Phase 10 review.

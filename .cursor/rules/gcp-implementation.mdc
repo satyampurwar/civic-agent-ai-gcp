@@ -1,0 +1,30 @@
+---
+description: CivicAgent GCP implementation and safety rules
+alwaysApply: true
+---
+
+# CivicAgent AI — GCP implementation rules
+
+`implementation.md` (Version 2.0) is the authoritative specification.
+
+- Read implementation.md and existing code. Follow one phase only; stop at the phase gate.
+- Prefer real native GCP services for integration tests. Use mocks only for fast unit tests. Never claim unrun tests passed.
+- Use Agent Retrieval for RAG; BigQuery for structured analytics; Firestore (named databases) for state.
+- Read current official docs and installed SDK versions (`uv.lock`) before implementing APIs.
+- Explain console navigation, identities, costs, commands and acceptance checks.
+- Ask before any cloud provisioning, IAM changes, API enablement, upgrades, billing or deletion.
+- Never run Terraform apply/destroy, `agents-cli infra ... --apply` or unattended deployment automatically.
+- Use ADC/attached identities/WIF; no service account keys or secret values in code, prompts or logs.
+- Log verified evidence and costs, update diagrams and ADRs, stop at the phase gate.
+
+## $300 Free Trial guardrails
+
+- Never upgrade the billing account. Target well under $150 gross usage; pause and report at $25 gross or unexpected daily burn.
+- Cloud Run min instances 0 / max 1–2; cap tokens, embedding batch sizes, BigQuery `maximum_bytes_billed`.
+- Tear down temporary experiments the same day; record them in IMPLEMENTATION_PROGRESS.md.
+
+## Required tracking per phase
+
+- `IMPLEMENTATION_PROGRESS.md`: completed phases, GCP resources created, actual costs, verification results, pending tasks.
+- `docs/build-log.md` and `docs/service-inventory.md`: label each capability planned / local-tested / cloud-tested / optional-not-built.
+- Record only actual command output; never fabricate results, costs or deployment status.

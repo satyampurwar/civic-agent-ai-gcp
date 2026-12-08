@@ -1,0 +1,28 @@
+---
+description: Git commit, push and secret-hygiene rules for CivicAgent AI
+alwaysApply: true
+---
+
+# Git workflow
+
+- Use Conventional Commits: `type(scope): summary` with types `feat`, `fix`, `docs`, `chore`, `build`, `ci`, `test`, `refactor`, `perf`.
+- Keep commits small, meaningful and incremental; one coherent change per commit.
+- At the end of every successfully verified phase, suggest a commit message. Do not commit unless the owner asks.
+- Never `git push`, create remotes or open PRs without explicit owner approval.
+
+## Before every commit
+
+1. `git status --short` and `git diff --cached --stat`; read the staged diff.
+2. Confirm nothing staged matches: `.env`, ADC/credential JSON, private keys, `*.tfstate*`, `*.tfvars` (except `*.example.tfvars`), `tfplan`, raw data exports, logs, `docs/billing-local.md`.
+3. Grep staged content for secret patterns, e.g.
+   `git diff --cached | rg -i 'private_key|BEGIN .*PRIVATE|AIza[0-9A-Za-z_-]{35}|ya29\.|client_secret'`.
+4. Real project IDs, billing account IDs and user emails stay out of committed files; use placeholders.
+
+```text
+# good
+feat(rag): add Agent Retrieval exact KNN query service
+docs(progress): record Phase 2 BigQuery verification
+
+# bad
+update stuff
+```

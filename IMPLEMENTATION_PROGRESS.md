@@ -1,0 +1,90 @@
+# CivicAgent AI — Implementation Progress
+
+Tracks completed phases, GCP resources created, actual costs, verification
+results and pending tasks. Specification: `implementation.md` Version 2.0.
+Record only observed results. Private billing details (account ID, exact
+credit balance, expiry, account email) belong in gitignored
+`docs/billing-local.md`, not here.
+
+## Summary
+
+| Phase | Title | Status | Verified on | Commit |
+|---|---|---|---|---|
+| 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | pending |
+| 1 | GCP foundation, IAM and Gemini | Not started | — | — |
+| 2 | Public data and BigQuery | Not started | — | — |
+| 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
+| 4 | ADK orchestration | Not started | — | — |
+| 5 | Safe SQL and MCP | Not started | — | — |
+| 6 | Firestore, auth and approvals | Not started | — | — |
+| 7 | Cloud deployment and event ingestion | Not started | — | — |
+| 8 | API edge and frontend | Not started | — | — |
+| 9 | AgentOps, security and FinOps | Not started | — | — |
+| 10 | Terraform and CI/CD | Not started | — | — |
+| 11 | Managed platform extensions | Not started | — | — |
+
+## GCP resources created
+
+None. No project, API, IAM binding, budget or billable resource has been
+created or modified.
+
+| Resource | Type | Region | Created | Phase | Status | Deleted |
+|---|---|---|---|---|---|---|
+| — | — | — | — | — | — | — |
+
+## Actual costs
+
+| Date | Phase / experiment | Gross usage (USD) | Credits applied | Net | Source |
+|---|---|---:|---:|---:|---|
+| 2026-12-08 | Phase 0 (local only) | 0.00 | 0.00 | 0.00 | No cloud usage |
+
+Trial guardrails: $50 initial and $150 outer budget (to be created in Phase 1);
+pause and review at $25 gross usage.
+
+## Phase 0 — tools and scaffold
+
+**Scope:** local repository only; no cloud calls (scaffold generated with
+`--skip-checks`).
+
+**Delivered**
+
+- Agent Starter Pack scaffold (`agents-cli` 1.17.0, `adk_python`, Cloud Run,
+  GitHub Actions, `service_account` identity, `us-central1`) merged into repo
+- Spec §3.1 directory layout with status READMEs
+- `README.md`, `.gitignore`, `.env.example`, `.python-version` (3.12)
+- Cursor rules: `.cursor/rules/gcp-implementation.mdc`, `.cursor/rules/git-workflow.mdc`
+- Spec §4 dependencies added and locked in `uv.lock`
+- `architecture/system.md`, `docs/build-log.md`, `docs/service-inventory.md`
+
+**Verification results (actual)**
+
+| Check | Result |
+|---|---|
+| `uv sync --locked` | Pass |
+| `uv run ruff check .` | Pass |
+| `uv run ruff format --check .` | Pass |
+| `uv run pytest tests/unit -q` | 1 passed |
+| Base agent import / inspect | Pass: `civic_agent_ai_app`, model `gemini-3.8-flash` |
+| FastAPI app import | Pass: 71 routes |
+| Secret scan of staged files | See commit review |
+
+**Not verified in Phase 0:** `tests/integration` (needs Gemini access, Phase 1),
+Docker image build (daemon not running), Terraform (not installed).
+
+**Done criteria (spec §4):** repository installs ✅, local test command works ✅,
+no secrets committed ✅ (to confirm at commit review), scaffold generated ✅,
+base agent can be inspected ✅.
+
+## Pending tasks
+
+- [ ] Owner: create `.cursorignore` (agent write was blocked by Cursor permissions)
+- [ ] Owner: install Terraform before Phase 10 (`brew install hashicorp/tap/terraform`)
+- [ ] Owner: start Docker Desktop before Phase 7 image builds
+- [ ] Phase 1: create named gcloud configuration `civic-agent` for the project
+      Google account (current default config uses a different account)
+- [ ] Phase 1: `gcloud auth application-default login` with the project account
+- [ ] Phase 1: verify trial credits/expiry, create dedicated project, budgets, enable APIs (owner approval required)
+- [ ] Phase 1: verify an available Flash-class model and embedding model; update `app/agent.py` / `.env`
+- [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
+- [ ] Spec migration: `scripts/download_data.py` and `evals/cases.jsonl` starter files referenced by the spec are not in the repo; create in Phases 2 and 9
+- [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10

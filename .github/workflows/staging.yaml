@@ -14,15 +14,11 @@
 
 name: Deploy to Staging
 
+# Manual only until the Phase 10 WIF/CI infrastructure exists and is reviewed.
+# Restore the push trigger then:
+#   push: { branches: [main], paths: ['app/**', 'tests/**', 'deployment/**', 'uv.lock'] }
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'tests/**'
-      - 'deployment/**'
-      - 'uv.lock'
+  workflow_dispatch:
 
 jobs:
   deploy_and_test_staging:

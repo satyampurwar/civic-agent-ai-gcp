@@ -10,7 +10,7 @@ credit balance, expiry, account email) belong in gitignored
 
 | Phase | Title | Status | Verified on | Commit |
 |---|---|---|---|---|
-| 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | pending |
+| 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | `d456c61` |
 | 1 | GCP foundation, IAM and Gemini | Not started | — | — |
 | 2 | Public data and BigQuery | Not started | — | — |
 | 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
@@ -88,3 +88,6 @@ base agent can be inspected ✅.
 - [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
 - [ ] Spec migration: `scripts/download_data.py` and `evals/cases.jsonl` starter files referenced by the spec are not in the repo; create in Phases 2 and 9
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
+- [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
+      (set to `workflow_dispatch` only after the first push failed at WIF auth
+      because the CI variables/secrets do not exist yet; no GCP resources touched)

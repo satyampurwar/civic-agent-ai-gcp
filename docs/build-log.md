@@ -69,3 +69,39 @@ credentials), Docker build (daemon off), Terraform (not installed).
 
 - ADK scaffold, FastAPI server, dependency lock: **local-tested**
 - All GCP services: **planned**
+
+## Phase 1 — GCP foundation, IAM and Gemini (in progress)
+
+Project ID, billing account ID and account email are kept in gitignored
+`docs/billing-local.md` and local `.env`; `<PROJECT_ID>` is used below.
+
+### §5.1 Project and billing (2026-12-09)
+
+Points 1, 2 and 5 were completed by the owner in the Console. Point 4 was run
+locally by the owner. Agent verification used read-only commands only.
+
+| Point | Action | Verification (actual) | Status |
+|---|---|---|---|
+| 1 | Project "CivicAgent AI Dev" created (Console) | `gcloud projects describe <PROJECT_ID>` → `ACTIVE` | Done |
+| 2 | Trial billing account linked (Console) | `gcloud billing projects describe <PROJECT_ID>` → `billingEnabled: True` | Done |
+| 2 | Budgets $50 / $150, alerts 50/80/100% (Console) | Not CLI-verifiable: `billingbudgets.googleapis.com` not enabled; owner to confirm in Console | Pending confirmation |
+| 2 | Trial credit and expiry recorded | To record in `docs/billing-local.md` | Pending |
+| 3 | Locations | `us-central1` for Cloud Run, BigQuery (single region) and Cloud Storage. Firestore, Agent Retrieval and embedding model support to be confirmed in the phase that creates them | Decided |
+| 4 | CLI and ADC | Named gcloud configuration `civic-agent` (project account, project `<PROJECT_ID>`, `run/region=us-central1`); ADC belongs to the project account with quota project `<PROJECT_ID>` (checked via tokeninfo, token not logged) | Done |
+| 5 | Core APIs (Console) | `gcloud services list --enabled`: all 13 present — aiplatform, bigquery, storage, firestore, run, vectorsearch, artifactregistry, cloudbuild, iam, iamcredentials, logging, monitoring, cloudtrace (39 APIs enabled in total) | Done |
+
+Observations:
+
+- Inline `#` comments in a pasted command block made
+  `gcloud config configurations create` fail in interactive zsh, so the
+  following `auth login` / `config set` commands modified the `default`
+  configuration. The `default` configuration must be restored to the owner's
+  other account; do not paste command blocks with inline comments.
+- `gcloud auth application-default login` replaced a stale ADC file (refresh
+  token already invalid). ADC is global across gcloud configurations.
+- Only the default Compute Engine service account exists. It will not be used
+  as a workload identity; dedicated service accounts are created in §5.2.
+
+### §5.2 Identities — not started
+
+### §5.3 Cloud Storage and first Gemini call — not started

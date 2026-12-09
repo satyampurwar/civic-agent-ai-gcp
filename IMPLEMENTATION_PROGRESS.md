@@ -11,7 +11,7 @@ credit balance, expiry, account email) belong in gitignored
 | Phase | Title | Status | Verified on | Commit |
 |---|---|---|---|---|
 | 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | `d456c61` |
-| 1 | GCP foundation, IAM and Gemini | Not started | — | — |
+| 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation) | — | — |
 | 2 | Public data and BigQuery | Not started | — | — |
 | 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
 | 4 | ADK orchestration | Not started | — | — |
@@ -25,21 +25,32 @@ credit balance, expiry, account email) belong in gitignored
 
 ## GCP resources created
 
-None. No project, API, IAM binding, budget or billable resource has been
-created or modified.
+Created by the owner in the Console; verified read-only by the agent. No
+billable resources (buckets, datasets, services) exist yet.
 
 | Resource | Type | Region | Created | Phase | Status | Deleted |
 |---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — |
+| `<PROJECT_ID>` ("CivicAgent AI Dev") | Project, trial billing linked | — | 2026-12-09 | 1 | Active | — |
+| 13 core APIs (§5.1 point 5) | API enablement | — | 2026-12-09 | 1 | Enabled | — |
+| Budgets $50 / $150 | Billing budgets | — | 2026-12-09 | 1 | Owner-reported, not yet verified | — |
 
 ## Actual costs
 
 | Date | Phase / experiment | Gross usage (USD) | Credits applied | Net | Source |
 |---|---|---:|---:|---:|---|
 | 2026-12-08 | Phase 0 (local only) | 0.00 | 0.00 | 0.00 | No cloud usage |
+| 2026-12-09 | Phase 1 §5.1 (project, billing link, APIs) | not yet checked | — | — | Check Billing → Reports; no billable resources exist |
 
-Trial guardrails: $50 initial and $150 outer budget (to be created in Phase 1);
-pause and review at $25 gross usage.
+Trial guardrails: $50 initial and $150 outer budget (created by owner in
+Console, pending confirmation); pause and review at $25 gross usage.
+
+## Phase 1 — GCP foundation, IAM and Gemini (in progress)
+
+| Section | Status | Notes |
+|---|---|---|
+| §5.1 Project and billing | Done except budget confirmation and private credit/expiry record | Details in `docs/build-log.md` |
+| §5.2 Service accounts and minimum IAM | Not started | Only the default Compute Engine SA exists |
+| §5.3 Private bucket and first Gemini call | Not started | No buckets exist |
 
 ## Phase 0 — tools and scaffold
 
@@ -80,11 +91,17 @@ base agent can be inspected ✅.
 - [ ] Owner: create `.cursorignore` (agent write was blocked by Cursor permissions)
 - [ ] Owner: install Terraform before Phase 10 (`brew install hashicorp/tap/terraform`)
 - [ ] Owner: start Docker Desktop before Phase 7 image builds
-- [ ] Phase 1: create named gcloud configuration `civic-agent` for the project
-      Google account (current default config uses a different account)
-- [ ] Phase 1: `gcloud auth application-default login` with the project account
-- [ ] Phase 1: verify trial credits/expiry, create dedicated project, budgets, enable APIs (owner approval required)
-- [ ] Phase 1: verify an available Flash-class model and embedding model; update `app/agent.py` / `.env`
+- [x] Phase 1: create named gcloud configuration `civic-agent` for the project account
+- [x] Phase 1: `gcloud auth application-default login` with the project account
+- [x] Phase 1: dedicated project, billing link and core APIs (owner, Console)
+- [ ] Owner: restore the `default` gcloud configuration to the other account
+      (it was switched to the project account by a failed paste)
+- [ ] Owner: confirm $50 / $150 budgets in Console; record credit, expiry and
+      account type in `docs/billing-local.md`
+- [ ] Phase 1 §5.2: create five service accounts and minimum project roles (approval required)
+- [ ] Phase 1 §5.3: create private raw bucket and grant `civic-ingest` objectViewer (approval required)
+- [ ] Phase 1 §5.3: verify an available Flash-class model and embedding model; add
+      `scripts/smoke_gemini.py`; update `app/agent.py` / `.env`
 - [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
 - [ ] Spec migration: `scripts/download_data.py` and `evals/cases.jsonl` starter files referenced by the spec are not in the repo; create in Phases 2 and 9
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10

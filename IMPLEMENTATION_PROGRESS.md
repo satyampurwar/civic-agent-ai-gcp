@@ -11,7 +11,7 @@ credit balance, expiry, account email) belong in gitignored
 | Phase | Title | Status | Verified on | Commit |
 |---|---|---|---|---|
 | 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | `d456c61` |
-| 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation) | — | — |
+| 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation; §5.2 done) | — | — |
 | 2 | Public data and BigQuery | Not started | — | — |
 | 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
 | 4 | ADK orchestration | Not started | — | — |
@@ -33,6 +33,8 @@ billable resources (buckets, datasets, services) exist yet.
 | `<PROJECT_ID>` ("CivicAgent AI Dev") | Project, trial billing linked | — | 2026-12-09 | 1 | Active | — |
 | 13 core APIs (§5.1 point 5) | API enablement | — | 2026-12-09 | 1 | Enabled | — |
 | Budgets $50 / $150 | Billing budgets | — | 2026-12-09 | 1 | Owner-reported, not yet verified | — |
+| `civic-agent`, `civic-mcp`, `civic-ingest`, `civic-action`, `civic-eventarc` | Service accounts (no keys) | global | 2026-12-09 | 1 | Active | — |
+| jobUser ×3, aiplatform.user ×2 | Project IAM bindings | — | 2026-12-09 | 1 | Active | — |
 
 ## Actual costs
 
@@ -49,7 +51,7 @@ Console, pending confirmation); pause and review at $25 gross usage.
 | Section | Status | Notes |
 |---|---|---|
 | §5.1 Project and billing | Done except budget confirmation and private credit/expiry record | Details in `docs/build-log.md` |
-| §5.2 Service accounts and minimum IAM | Not started | Only the default Compute Engine SA exists |
+| §5.2 Service accounts and minimum IAM | **Done** (owner via Console, agent-verified) | 5 accounts, 0 keys, 5 project bindings exactly per spec |
 | §5.3 Private bucket and first Gemini call | Not started | No buckets exist |
 
 ## Phase 0 — tools and scaffold
@@ -98,7 +100,8 @@ base agent can be inspected ✅.
       (it was switched to the project account by a failed paste)
 - [ ] Owner: confirm $50 / $150 budgets in Console; record credit, expiry and
       account type in `docs/billing-local.md`
-- [ ] Phase 1 §5.2: create five service accounts and minimum project roles (approval required)
+- [x] Phase 1 §5.2: create five service accounts and minimum project roles (owner, Console)
+- [ ] Phase 7: grant `roles/eventarc.eventReceiver` to `civic-eventarc` when the trigger is created
 - [ ] Phase 1 §5.3: create private raw bucket and grant `civic-ingest` objectViewer (approval required)
 - [ ] Phase 1 §5.3: verify an available Flash-class model and embedding model; add
       `scripts/smoke_gemini.py`; update `app/agent.py` / `.env`

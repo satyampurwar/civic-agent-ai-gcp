@@ -102,6 +102,37 @@ Observations:
 - Only the default Compute Engine service account exists. It will not be used
   as a workload identity; dedicated service accounts are created in §5.2.
 
-### §5.2 Identities — not started
+### §5.2 Identities and least privilege (2026-12-09)
+
+Created by the owner in the Console (IAM & Admin → Service accounts → Create;
+IAM → Grant access). Verified by the agent with read-only commands.
+
+| Check | Command | Result (actual) |
+|---|---|---|
+| Accounts exist, enabled | `gcloud iam service-accounts list` | `civic-agent`, `civic-mcp`, `civic-ingest`, `civic-action`, `civic-eventarc` — all `disabled: False` |
+| No user-managed keys | `gcloud iam service-accounts keys list --managed-by=user` | 0 keys on each account |
+| Project roles | `gcloud projects get-iam-policy --flatten=bindings[].members` | See table below; no conditions; no other roles |
+| No broad roles | same | Only `roles/owner` is the owner's user account; no `civic-*` account has Owner/Editor |
+| Who can act as each account | `gcloud iam service-accounts get-iam-policy` | No bindings on any of the five (only project Owner can attach them) |
+
+| Account | Project roles |
+|---|---|
+| civic-agent | `roles/bigquery.jobUser`, `roles/aiplatform.user` |
+| civic-ingest | `roles/bigquery.jobUser`, `roles/aiplatform.user` |
+| civic-mcp | `roles/bigquery.jobUser` |
+| civic-action | none |
+| civic-eventarc | none |
+
+Observations:
+
+- The Console labels `roles/aiplatform.user` as "Agent Platform user".
+- The default Compute Engine service account has **no** project roles (no
+  automatic Editor grant). Remaining project bindings are Google-managed service
+  agents (Cloud Build, Cloud Run, Pub/Sub, Container Registry).
+- Deferred deliberately: `roles/eventarc.eventReceiver` for `civic-eventarc`
+  (Phase 7, with the trigger), `civic-gateway` / `civic-deployer` accounts and
+  per-account `roles/iam.serviceAccountUser` (only if a separate deployer
+  identity is used), and all resource-scoped roles (granted when each resource
+  is created).
 
 ### §5.3 Cloud Storage and first Gemini call — not started

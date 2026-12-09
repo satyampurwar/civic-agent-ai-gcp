@@ -1,0 +1,308 @@
+{
+  "snapshot_id": "877446e7a20d8294",
+  "results": {
+    "01_data_quality": [
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "row_count": 90575,
+        "distinct_ids": 90575,
+        "min_created": "2025-01-01 00:00:12",
+        "max_created": "2025-01-07 23:59:58",
+        "missing_closed": 638,
+        "invalid_closure": 4,
+        "unknown_borough": 37
+      }
+    ],
+    "02_noise_by_borough": [
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "BRONX",
+        "complaint_count": 26210
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "MANHATTAN",
+        "complaint_count": 3074
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "BROOKLYN",
+        "complaint_count": 2665
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "QUEENS",
+        "complaint_count": 2043
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "STATEN ISLAND",
+        "complaint_count": 282
+      }
+    ],
+    "03_top_complaint_types": [
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Noise - Residential",
+        "complaint_count": 30254
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "HEAT/HOT WATER",
+        "complaint_count": 14994
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Illegal Parking",
+        "complaint_count": 9745
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Blocked Driveway",
+        "complaint_count": 3297
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "UNSANITARY CONDITION",
+        "complaint_count": 2226
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "PLUMBING",
+        "complaint_count": 1491
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Street Condition",
+        "complaint_count": 1372
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "PAINT/PLASTER",
+        "complaint_count": 1200
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Abandoned Vehicle",
+        "complaint_count": 1197
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Noise - Commercial",
+        "complaint_count": 1058
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Noise - Street/Sidewalk",
+        "complaint_count": 1054
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "DOOR/WINDOW",
+        "complaint_count": 1020
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Water System",
+        "complaint_count": 973
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Dirty Condition",
+        "complaint_count": 935
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Noise",
+        "complaint_count": 921
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Traffic Signal Condition",
+        "complaint_count": 895
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Derelict Vehicles",
+        "complaint_count": 778
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "WATER LEAK",
+        "complaint_count": 767
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "GENERAL",
+        "complaint_count": 661
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "complaint_type": "Illegal Dumping",
+        "complaint_count": 647
+      }
+    ],
+    "04_heat_by_borough": [
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "BRONX",
+        "complaint_count": 5736
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "BROOKLYN",
+        "complaint_count": 3856
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "MANHATTAN",
+        "complaint_count": 3280
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "QUEENS",
+        "complaint_count": 2074
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "borough": "STATEN ISLAND",
+        "complaint_count": 132
+      }
+    ],
+    "05_agency_closure": [
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "NYPD",
+        "requests": 49223,
+        "closed_status": 49196,
+        "with_valid_closure": 49223,
+        "median_hours_to_close": 3
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "HPD",
+        "requests": 24255,
+        "closed_status": 24176,
+        "with_valid_closure": 24176,
+        "median_hours_to_close": 52
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DSNY",
+        "requests": 4770,
+        "closed_status": 4748,
+        "with_valid_closure": 4748,
+        "median_hours_to_close": 29
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DOT",
+        "requests": 3730,
+        "closed_status": 3648,
+        "with_valid_closure": 3653,
+        "median_hours_to_close": 37
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DEP",
+        "requests": 2906,
+        "closed_status": 2847,
+        "with_valid_closure": 2848,
+        "median_hours_to_close": 23
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DOB",
+        "requests": 1585,
+        "closed_status": 1567,
+        "with_valid_closure": 1585,
+        "median_hours_to_close": 127
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DOHMH",
+        "requests": 1294,
+        "closed_status": 1240,
+        "with_valid_closure": 1242,
+        "median_hours_to_close": 55
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DPR",
+        "requests": 998,
+        "closed_status": 899,
+        "with_valid_closure": 900,
+        "median_hours_to_close": 167
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "TLC",
+        "requests": 565,
+        "closed_status": 539,
+        "with_valid_closure": 539,
+        "median_hours_to_close": 1766
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "EDC",
+        "requests": 452,
+        "closed_status": 452,
+        "with_valid_closure": 452,
+        "median_hours_to_close": 3313
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DHS",
+        "requests": 447,
+        "closed_status": 447,
+        "with_valid_closure": 217,
+        "median_hours_to_close": 23
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DCWP",
+        "requests": 291,
+        "closed_status": 291,
+        "with_valid_closure": 291,
+        "median_hours_to_close": 69
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "DOE",
+        "requests": 53,
+        "closed_status": 53,
+        "with_valid_closure": 53,
+        "median_hours_to_close": 1203
+      },
+      {
+        "snapshot_id": "877446e7a20d8294",
+        "agency": "OTI",
+        "requests": 6,
+        "closed_status": 6,
+        "with_valid_closure": 6,
+        "median_hours_to_close": 70
+      }
+    ],
+    "06_lookup_by_id": {
+      "known": {
+        "unique_key": "63577994",
+        "rows": [
+          {
+            "unique_key": "63577994",
+            "created_date": "2025-01-01 00:00:12",
+            "closed_date": "2025-01-02 17:05:54",
+            "agency": "NYPD",
+            "complaint_type": "Noise - Residential",
+            "borough": "BRONX",
+            "status": "Closed",
+            "snapshot_id": "877446e7a20d8294"
+          }
+        ]
+      },
+      "missing": {
+        "unique_key": "000",
+        "rows": []
+      }
+    }
+  }
+}

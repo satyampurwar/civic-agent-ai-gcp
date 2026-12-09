@@ -135,4 +135,62 @@ Observations:
   identity is used), and all resource-scoped roles (granted when each resource
   is created).
 
-### §5.3 Cloud Storage and first Gemini call — not started
+### §5.3 Cloud Storage and first Gemini call (2026-12-09)
+
+**Bucket** — created by the owner in the Console; verified by the agent with
+`gcloud storage buckets describe` / `get-iam-policy`.
+
+| Setting | Observed |
+|---|---|
+| Name | `<PROJECT_ID>-civic-raw` |
+| Location | `US-CENTRAL1` (region) |
+| Storage class | `STANDARD` |
+| Uniform bucket-level access | `true` |
+| Public access prevention | `enforced` |
+| Retention policy | none |
+| Soft delete | 604800 s (7 days, default) |
+| Objects | none |
+| IAM | `civic-ingest` → `roles/storage.objectViewer` (bucket only); default legacy convenience roles for project owners/editors/viewers; no `allUsers` / `allAuthenticatedUsers` |
+
+**Model selection** — Model Garden (Console): Gemini 3.8 Flash, GA, model ID
+`gemini-3.8-flash`, text output, 1M input / 64k output tokens; locations not
+shown on the model card. Studio prompt `Reply with: civic-agent-ready` returned
+`civic-agent-ready` (owner-reported). Console banner: Free Trial credit no
+longer applies to Gemini platform usage; upgrade to a paid billing account
+requested. Billing account confirmed by owner as **Free Trial (not upgraded)**.
+
+**SDK smoke test** — `scripts/smoke_gemini.py`, ADC as the project account,
+`google-genai` 2.34.0, `vertexai=True`, prompt `Reply with: civic-agent-ready`.
+
+| UTC | Location | Config | Result |
+|---|---|---|---|
+| 15:37:09 | global | `max_output_tokens=64` | OK, `finish` cut at `'civic-'`; tokens prompt 8, output 3, thinking 57, total 68, `ON_DEMAND` |
+| 15:38:12 | global | 64 + `thinking_level=MINIMAL` | **403 PERMISSION_DENIED** "Access requires an eligible paid billing account in a supported region" |
+| ~15:39 | global | `max_output_tokens=64` | OK, `'civic-'`, total 68 |
+| ~15:39 | us-central1 | `max_output_tokens=64` | **404 NOT_FOUND** — model not available in `us-central1` |
+| 15:40:05 | global | `max_output_tokens=256` | **403 PERMISSION_DENIED** (same message) |
+| — | — | — | Owner upgraded the billing account to paid; asked for a low-cost model for tests |
+| 15:47:00 | global | `gemini-2.5-flash-lite`, 256 | **404 NOT_FOUND** — listed by `models.list` but not accessible to this project |
+| 15:48:11 | global | `gemini-3.1-flash-lite`, 256 | **403 PERMISSION_DENIED** (same paid-account message; upgrade likely still propagating) |
+
+Low-cost model candidates (Vertex AI pricing page, standard, `global`, USD per
+1M tokens input / output incl. thinking): `gemini-2.5-flash-lite` 0.10 / 0.40
+(not accessible), `gemini-3.1-flash-lite` 0.25 / 1.50, `gemini-3.5-flash-lite`
+0.30 / 2.50, `gemini-3.8-flash` 0.75 / 3.75 introductory until 2026-12-31, then
+1.50 / 7.50. Embedding models listed: `gemini-embedding-2` only
+(`gemini-embedding-001` from the spec is not listed); Gemini Embedding online
+input $0.00015 per 1K tokens.
+
+Findings:
+
+- `gemini-3.8-flash` is served from `global` only for this project; keep
+  `GOOGLE_CLOUD_LOCATION=global` (data locations stay `us-central1`).
+- Thinking tokens count against `max_output_tokens`; a 64-token cap truncates
+  the answer. Application caps must allow for thinking.
+- Access is **intermittent** on the Free Trial account: identical requests
+  alternate between success and 403 with a paid-billing-account message,
+  consistent with the Console banner. Gemini access on the trial cannot be
+  relied on. Calls stopped after five attempts; owner decision required.
+- Not yet tested: embedding model (`gemini-embedding-001`) access.
+
+**Status:** bucket done; Gemini access **blocked pending owner decision**.

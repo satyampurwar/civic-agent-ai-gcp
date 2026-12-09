@@ -35,6 +35,8 @@ billable resources (buckets, datasets, services) exist yet.
 | Budgets $50 / $150 | Billing budgets | — | 2026-12-09 | 1 | Owner-reported, not yet verified | — |
 | `civic-agent`, `civic-mcp`, `civic-ingest`, `civic-action`, `civic-eventarc` | Service accounts (no keys) | global | 2026-12-09 | 1 | Active | — |
 | jobUser ×3, aiplatform.user ×2 | Project IAM bindings | — | 2026-12-09 | 1 | Active | — |
+| `<PROJECT_ID>-civic-raw` | Cloud Storage bucket (private, empty) | us-central1 | 2026-12-09 | 1 | Active | — |
+| `civic-ingest` objectViewer | Bucket IAM binding | — | 2026-12-09 | 1 | Active | — |
 
 ## Actual costs
 
@@ -42,6 +44,7 @@ billable resources (buckets, datasets, services) exist yet.
 |---|---|---:|---:|---:|---|
 | 2026-12-08 | Phase 0 (local only) | 0.00 | 0.00 | 0.00 | No cloud usage |
 | 2026-12-09 | Phase 1 §5.1 (project, billing link, APIs) | not yet checked | — | — | Check Billing → Reports; no billable resources exist |
+| 2026-12-09 | Phase 1 §5.3 (empty bucket; 2 successful Gemini calls, 136 tokens; Studio prompt) | not yet reported (expected < $0.01) | — | — | Free Trial, not upgraded; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -52,7 +55,7 @@ Console, pending confirmation); pause and review at $25 gross usage.
 |---|---|---|
 | §5.1 Project and billing | Done except budget confirmation and private credit/expiry record | Details in `docs/build-log.md` |
 | §5.2 Service accounts and minimum IAM | **Done** (owner via Console, agent-verified) | 5 accounts, 0 keys, 5 project bindings exactly per spec |
-| §5.3 Private bucket and first Gemini call | Not started | No buckets exist |
+| §5.3 Private bucket and first Gemini call | **Waiting on billing upgrade propagation** | Bucket done and verified. On the Free Trial, `gemini-3.8-flash` calls succeeded 2 of 4 times at `global`, then 403 "requires an eligible paid billing account"; model not in `us-central1`. Account upgraded; `gemini-3.1-flash-lite` still 403 at 15:48 UTC |
 
 ## Phase 0 — tools and scaffold
 
@@ -102,9 +105,15 @@ base agent can be inspected ✅.
       account type in `docs/billing-local.md`
 - [x] Phase 1 §5.2: create five service accounts and minimum project roles (owner, Console)
 - [ ] Phase 7: grant `roles/eventarc.eventReceiver` to `civic-eventarc` when the trigger is created
-- [ ] Phase 1 §5.3: create private raw bucket and grant `civic-ingest` objectViewer (approval required)
-- [ ] Phase 1 §5.3: verify an available Flash-class model and embedding model; add
-      `scripts/smoke_gemini.py`; update `app/agent.py` / `.env`
+- [x] Phase 1 §5.3: create private raw bucket and grant `civic-ingest` objectViewer (owner, Console)
+- [x] Phase 1 §5.3: select model (`gemini-3.8-flash`, `global`); add `scripts/smoke_gemini.py`; local `.env`
+- [x] **Owner decision:** billing account upgraded to paid (Gemini usage may be
+      charged beyond credits); use low-cost model for tests
+- [ ] Re-run smoke test with `gemini-3.1-flash-lite` once the upgrade propagates
+      (403 still returned at 15:48 UTC), then set `GEMINI_MODEL` in `.env`
+- [ ] Phase 3: use `gemini-embedding-2` (spec's `gemini-embedding-001` not listed);
+      confirm dimensions and update `.env.example`
+- [ ] Phase 1 §5.3: test embedding model access (`gemini-embedding-001`)
 - [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
 - [ ] Spec migration: `scripts/download_data.py` and `evals/cases.jsonl` starter files referenced by the spec are not in the repo; create in Phases 2 and 9
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10

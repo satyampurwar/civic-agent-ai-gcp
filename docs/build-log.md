@@ -194,3 +194,100 @@ Findings:
 - Not yet tested: embedding model (`gemini-embedding-001`) access.
 
 **Status:** bucket done; Gemini access **blocked pending owner decision**.
+
+## Phase 2 — public data and BigQuery (2026-12-09)
+
+Console steps by the owner; every step verified read-only by the agent
+(BigQuery Python client, `gcloud storage`, IAM REST). All queries ran with
+`maximum_bytes_billed=100000000`.
+
+### §6.1 Download (local)
+
+`scripts/download_data.py --start 2025-01-01 --end 2025-01-08 --max-requests 150000 --max-docs 3000`.
+Sanitized manifest: `evals/fixtures/snapshots/877446e7a20d8294_manifest.json`.
+
+| Source | Rows | Source count | Truncated | Notes |
+|---|---:|---:|---|---|
+| 311 requests `erm2-nwe9`, 2025-01-01 to 2025-01-08 (NYC local, end exclusive) | 90,575 | 90,575 | no | 7 of 49 fields kept (no address, coordinates or free text); 638 null `closed_date` |
+| 311 web content `vwpc-kje2` | 1,815 | 1,815 | no | Dataset is a daily batch history; latest batch only (2019-06-27). Content is stale (2013–2019): RAG answers need a freshness disclaimer |
+
+Findings: ordering by `unique_key` or `:id` times out on Socrata;
+`created_date,unique_key` is fast and stable. Transient 503s are retried with
+full-jitter backoff. Snapshot ID = first 16 hex chars of sha256(manifest) =
+`877446e7a20d8294`.
+
+### §6.2 Immutable snapshot (Console upload)
+
+`gs://<PROJECT_ID>-civic-raw/snapshots/877446e7a20d8294/` holds `requests.csv`,
+`services.json`, `manifest.json`; MD5s match the local files. The Console also
+created zero-byte folder placeholder objects (`snapshots/`,
+`snapshots/877446e7a20d8294/`); Phase 7 ingestion must ignore them.
+
+### §6.3 Datasets, raw load, curated table and view
+
+| Resource | Observed |
+|---|---|
+| Datasets `raw`, `curated`, `serving`, `evaluation` | `us-central1`, no default expiry, Google-managed encryption |
+| `raw.requests_877446e7a20d8294` | Console load job: explicit schema, `WRITE_EMPTY`, 0 bad records allowed, 90,575 rows |
+| `curated.service_requests` | 90,575 rows, 90,575 distinct IDs, one `snapshot_id`; DAY partitioning on `created_date`; clustered `snapshot_id, borough, complaint_type` |
+| `serving.request_analytics` | View filtered to `snapshot_id = '877446e7a20d8294'`, 90,575 rows |
+
+MERGE idempotency: a second run inserted **0** rows. Bytes billed reflect
+BigQuery's 10 MB minimum per referenced table (MERGE processed ~6 MB, billed
+20 MB). SQL: `sql/01_curated_service_requests.sql`,
+`sql/02_serving_request_analytics.sql`, rendered by `scripts/render_sql.py`.
+The owner also saved the Console queries as BigQuery saved queries (private,
+`step4*` / `step7_*`); the first save set the project's default code-asset
+region to `us-central1`.
+
+### §6.4 Authorized view and access test
+
+Dataset access entries (besides the default project owner/editor/viewer
+special groups and the owner account):
+
+| Dataset | Grants |
+|---|---|
+| `raw` | `civic-ingest` WRITER (Data Editor) |
+| `curated` | `civic-ingest` WRITER; authorized view `serving.request_analytics` |
+| `serving` | `civic-agent`, `civic-mcp` READER (Data Viewer) |
+| `evaluation` | none |
+
+Access test as `civic-mcp` via a temporary, owner-approved Token Creator grant
+on that service account only (first token request returned 403 while the grant
+propagated; succeeded on retry):
+
+| Test | Result |
+|---|---|
+| `SELECT COUNT(*)` from `serving.request_analytics` | Succeeded, 90,575 (billed 10 MB) |
+| `SELECT COUNT(*)` from `curated.service_requests` | 403 Access Denied |
+| `DELETE ... WHERE FALSE` on `curated.service_requests` | 403 Access Denied |
+
+The temporary grant was removed; `civic-mcp`'s IAM policy has no bindings
+(verified). Project-level IAM could not be listed directly (Cloud Resource
+Manager API not enabled; not enabled on purpose), but the denied base-table
+SELECT shows `civic-mcp` holds no project-wide data role.
+
+### §6.5 Baselines
+
+`sql/baselines/01–06`, run by the owner in the Console and re-run by the agent
+with `scripts/run_baselines.py`; results in
+`evals/fixtures/baselines/877446e7a20d8294.json` (62,914,560 bytes billed for
+seven queries). Definitions: noise = `complaint_type` contains `NOISE`; heat =
+contains `HEAT`; unknown boroughs kept as their own group; closure-time
+denominator = `closed_date >= created_date`.
+
+| Baseline | Result |
+|---|---|
+| Data quality | 90,575 rows, 90,575 distinct IDs, 2025-01-01 00:00:12 to 2025-01-07 23:59:58, 638 missing closed, 4 closed before created, 37 `UNSPECIFIED` boroughs |
+| Noise by borough | 34,274 total; Bronx 26,210 |
+| Top complaint types | Noise - Residential 30,254; HEAT/HOT WATER 14,994 |
+| Heat by borough | 15,078 total; Bronx 5,736 |
+| Agency closure | 14 agencies; 89,933 valid closures; NYPD median 3 h |
+| Lookup by ID | `63577994` returns 1 row; `000` returns 0 rows |
+
+Findings: none of the 37 unknown-borough rows are noise or heat complaints.
+DHS has 447 `Closed` requests but only 217 valid closed dates. Medians use
+`APPROX_QUANTILES` and vary slightly between runs (HPD 51 vs 52 h, TLC 1,761
+vs 1,766 h), so evals must compare medians with a tolerance.
+
+**Status:** Phase 2 done criteria met (cloud-tested).

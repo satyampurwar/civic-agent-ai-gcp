@@ -12,7 +12,7 @@ credit balance, expiry, account email) belong in gitignored
 |---|---|---|---|---|
 | 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | `d456c61` |
 | 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation; §5.2 done) | — | — |
-| 2 | Public data and BigQuery | Not started | — | — |
+| 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | — |
 | 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
 | 4 | ADK orchestration | Not started | — | — |
 | 5 | Safe SQL and MCP | Not started | — | — |
@@ -25,8 +25,7 @@ credit balance, expiry, account email) belong in gitignored
 
 ## GCP resources created
 
-Created by the owner in the Console; verified read-only by the agent. No
-billable resources (buckets, datasets, services) exist yet.
+Created by the owner in the Console; verified read-only by the agent.
 
 | Resource | Type | Region | Created | Phase | Status | Deleted |
 |---|---|---|---|---|---|---|
@@ -37,6 +36,13 @@ billable resources (buckets, datasets, services) exist yet.
 | jobUser ×3, aiplatform.user ×2 | Project IAM bindings | — | 2026-12-09 | 1 | Active | — |
 | `<PROJECT_ID>-civic-raw` | Cloud Storage bucket (private, empty) | us-central1 | 2026-12-09 | 1 | Active | — |
 | `civic-ingest` objectViewer | Bucket IAM binding | — | 2026-12-09 | 1 | Active | — |
+| `snapshots/877446e7a20d8294/` (3 files + folder placeholders) | Cloud Storage objects | us-central1 | 2026-12-09 | 2 | Active | — |
+| `raw`, `curated`, `serving`, `evaluation` | BigQuery datasets | us-central1 | 2026-12-09 | 2 | Active | — |
+| `raw.requests_877446e7a20d8294`, `curated.service_requests` | BigQuery tables | us-central1 | 2026-12-09 | 2 | Active | — |
+| `serving.request_analytics` | BigQuery authorized view | us-central1 | 2026-12-09 | 2 | Active | — |
+| Dataset access: ingest Data Editor (raw, curated); agent, mcp Data Viewer (serving) | BigQuery dataset IAM | — | 2026-12-09 | 2 | Active | — |
+| Token Creator for owner on `civic-mcp` | Temporary SA IAM binding | — | 2026-12-09 | 2 | Removed after access test | 2026-12-09 |
+| Saved queries `step4*`, `step7_*` (private) | BigQuery code assets | us-central1 | 2026-12-09 | 2 | Active | — |
 
 ## Actual costs
 
@@ -45,6 +51,7 @@ billable resources (buckets, datasets, services) exist yet.
 | 2026-12-08 | Phase 0 (local only) | 0.00 | 0.00 | 0.00 | No cloud usage |
 | 2026-12-09 | Phase 1 §5.1 (project, billing link, APIs) | not yet checked | — | — | Check Billing → Reports; no billable resources exist |
 | 2026-12-09 | Phase 1 §5.3 (empty bucket; 2 successful Gemini calls, 136 tokens; Studio prompt) | not yet reported (expected < $0.01) | — | — | Free Trial, not upgraded; check Billing → Reports after 24 h |
+| 2026-12-09 | Phase 2 (~10 MB in GCS; ~13 MB BigQuery storage; ~0.2 GB query bytes billed) | not yet reported (expected $0.00, within free tiers) | — | — | BigQuery job history; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -56,6 +63,19 @@ Console, pending confirmation); pause and review at $25 gross usage.
 | §5.1 Project and billing | Done except budget confirmation and private credit/expiry record | Details in `docs/build-log.md` |
 | §5.2 Service accounts and minimum IAM | **Done** (owner via Console, agent-verified) | 5 accounts, 0 keys, 5 project bindings exactly per spec |
 | §5.3 Private bucket and first Gemini call | **Waiting on billing upgrade propagation** | Bucket done and verified. On the Free Trial, `gemini-3.8-flash` calls succeeded 2 of 4 times at `global`, then 403 "requires an eligible paid billing account"; model not in `us-central1`. Account upgraded; `gemini-3.1-flash-lite` still 403 at 15:48 UTC |
+
+## Phase 2 — public data and BigQuery (complete)
+
+Details in `docs/build-log.md`.
+
+| Done criterion (spec §6) | Result |
+|---|---|
+| Source count and coverage recorded | 90,575 requests (2025-01-01 to 2025-01-08, matches source count, not truncated); 1,815 services (latest batch, 2019-06-27) |
+| No duplicate IDs | 90,575 distinct `unique_key` in raw and curated; MERGE re-run inserted 0 rows |
+| Baseline queries verified | 6 baselines (7 queries) run in Console and re-run by `scripts/run_baselines.py`; fixture `evals/fixtures/baselines/877446e7a20d8294.json` |
+| Read-only view tested against runtime identity | As `civic-mcp`: view SELECT succeeded; base-table SELECT and DML denied; temporary grant removed |
+
+Local checks: `ruff check`, `ruff format --check`, `pytest tests/unit` (38 passed).
 
 ## Phase 0 — tools and scaffold
 
@@ -115,7 +135,12 @@ base agent can be inspected ✅.
       confirm dimensions and update `.env.example`
 - [ ] Phase 1 §5.3: test embedding model access (`gemini-embedding-001`)
 - [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
-- [ ] Spec migration: `scripts/download_data.py` and `evals/cases.jsonl` starter files referenced by the spec are not in the repo; create in Phases 2 and 9
+- [x] Phase 2: `scripts/download_data.py` written and live-tested
+- [ ] Phase 9: create `evals/cases.jsonl` (referenced by the spec, not in the repo);
+      compare `APPROX_QUANTILES` medians with a tolerance
+- [ ] Phase 7: ingestion must skip GCS folder placeholder objects; grant
+      `civic-ingest` object create on the bucket when automated uploads start
+- [ ] Phase 3: services content is from 2013–2019; answers must carry a freshness disclaimer
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth

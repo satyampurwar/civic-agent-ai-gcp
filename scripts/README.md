@@ -6,7 +6,11 @@ they will do and require explicit confirmation.
 
 | Script | Phase | Status | Purpose |
 |---|---|---|---|
-| `smoke_gemini.py` | 1 | blocked (Gemini access) | One capped Gemini call |
+| `smoke_gemini.py` | 1 | cloud-tested | One capped Gemini call |
 | `download_data.py` | 2 | cloud-tested | Bounded NYC 311 snapshot with manifest and checksums |
 | `render_sql.py` | 2 | cloud-tested | Fill validated `PROJECT_ID` / `SNAPSHOT_ID` into `sql/` templates |
 | `run_baselines.py` | 2 | cloud-tested | Run `sql/baselines/` (read-only, 100 MB cap) and write `evals/fixtures/baselines/` |
+| `smoke_embedding.py` | 3 | cloud-tested | Two capped embedding calls; checks dimension, norm and similarity |
+| `create_collection.py` | 3 | cloud-tested | Create `civic-knowledge-v1` from `infrastructure/vector/collection.json`; dry run unless `--apply`; never re-creates |
+| `verify_retrieval.py` | 3 | cloud-tested | Search, snapshot isolation and identity checks (creates and deletes one test object) |
+| `eval_rag.py` | 3 | cloud-tested | RAG baseline over `evals/fixtures/rag_gold.jsonl` (~50 Gemini calls) |

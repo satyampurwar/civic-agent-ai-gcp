@@ -11,9 +11,9 @@ credit balance, expiry, account email) belong in gitignored
 | Phase | Title | Status | Verified on | Commit |
 |---|---|---|---|---|
 | 0 | Tools and scaffold | **Complete (local-tested)** | 2026-12-08 | `d456c61` |
-| 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation; §5.2 done) | — | — |
-| 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | — |
-| 3 | RAG and embeddings (Agent Retrieval) | Not started | — | — |
+| 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation; §5.2 and §5.3 done) | — | — |
+| 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | `4fbbbdf`, `3e25cc2`, `476b8a8` |
+| 3 | RAG and embeddings (Agent Retrieval) | **Complete (cloud-tested)** | 2026-12-10 | `b951b6a`, `d2f095f`, `acb4555`, `e90f56b` |
 | 4 | ADK orchestration | Not started | — | — |
 | 5 | Safe SQL and MCP | Not started | — | — |
 | 6 | Firestore, auth and approvals | Not started | — | — |
@@ -43,6 +43,11 @@ Created by the owner in the Console; verified read-only by the agent.
 | Dataset access: ingest Data Editor (raw, curated); agent, mcp Data Viewer (serving) | BigQuery dataset IAM | — | 2026-12-09 | 2 | Active | — |
 | Token Creator for owner on `civic-mcp` | Temporary SA IAM binding | — | 2026-12-09 | 2 | Removed after access test | 2026-12-09 |
 | Saved queries `step4*`, `step7_*` (private) | BigQuery code assets | us-central1 | 2026-12-09 | 2 | Active | — |
+| `derived/knowledge/877446e7a20d8294/transform-v1/` (4 files + folder placeholders) | Cloud Storage objects | us-central1 | 2026-12-10 | 3 | Active | — |
+| `civic-knowledge-v1` (768-dim, no index) | Agent Retrieval collection | us-central1 | 2026-12-10 | 3 | Active, 202 data objects | — |
+| Token Creator for owner on `civic-ingest`, `civic-agent` | Temporary SA IAM bindings | — | 2026-12-10 | 3 | Removed after Step 8 (verified: no SA-level bindings) | 2026-12-10 |
+| `civicRetrievalReader` (4 permissions) | Custom IAM role | — | 2026-12-10 | 3 | Active | — |
+| civic-agent civicRetrievalReader; civic-ingest vectorsearch.dataObjectWriter | Project IAM bindings | — | 2026-12-10 | 3 | Active | — |
 
 ## Actual costs
 
@@ -53,6 +58,8 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-09 | Phase 1 §5.3 (empty bucket; 2 successful Gemini calls, 136 tokens; Studio prompt) | not yet reported (expected < $0.01) | — | — | Free Trial, not upgraded; check Billing → Reports after 24 h |
 | 2026-12-09 | Phase 2 (~10 MB in GCS; ~13 MB BigQuery storage; ~0.2 GB query bytes billed) | not yet reported (expected $0.00, within free tiers) | — | — | BigQuery job history; check Billing → Reports after 24 h |
 
+| 2026-12-10 | Phase 3 (~30,500 embedding tokens; ~50 flash-lite calls in Step 9; 202-object KNN collection; ~0.5 MB in GCS) | not yet reported (estimated < $0.05; collection $0.01/month by calculator) | — | — | Token counts × list price; check Billing → Reports after 24 h |
+
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
 
@@ -62,7 +69,7 @@ Console, pending confirmation); pause and review at $25 gross usage.
 |---|---|---|
 | §5.1 Project and billing | Done except budget confirmation and private credit/expiry record | Details in `docs/build-log.md` |
 | §5.2 Service accounts and minimum IAM | **Done** (owner via Console, agent-verified) | 5 accounts, 0 keys, 5 project bindings exactly per spec |
-| §5.3 Private bucket and first Gemini call | **Waiting on billing upgrade propagation** | Bucket done and verified. On the Free Trial, `gemini-3.8-flash` calls succeeded 2 of 4 times at `global`, then 403 "requires an eligible paid billing account"; model not in `us-central1`. Account upgraded; `gemini-3.1-flash-lite` still 403 at 15:48 UTC |
+| §5.3 Private bucket and first Gemini call | **Done** (2026-12-10) | Bucket verified. After the billing upgrade propagated, `gemini-3.1-flash-lite` (generation) and `gemini-embedding-2` (768 dims) both succeed at `global` |
 
 ## Phase 2 — public data and BigQuery (complete)
 
@@ -76,6 +83,20 @@ Details in `docs/build-log.md`.
 | Read-only view tested against runtime identity | As `civic-mcp`: view SELECT succeeded; base-table SELECT and DML denied; temporary grant removed |
 
 Local checks: `ruff check`, `ruff format --check`, `pytest tests/unit` (38 passed).
+
+## Phase 3 — RAG and embeddings (complete)
+
+Details in `docs/build-log.md`.
+
+| Done criterion (spec §7) | Result |
+|---|---|
+| Real articles normalized | 1,815 services → 200 on-topic documents → 202 chunks; 44 quarantined with reasons; artifacts in `derived/knowledge/877446e7a20d8294/transform-v1/` |
+| Vectors stored and query tested | 202 `gemini-embedding-2` 768-dim vectors in `civic-knowledge-v1` (exact KNN, no index), loaded as `civic-ingest`; idempotent re-run; 13/13 search, snapshot isolation and identity checks |
+| Answers cite true source metadata | Citations validated against retrieved chunk IDs; title/URL from retrieval metadata; citation validity 1.0 |
+| No-evidence case abstains | 3/3 unanswerable abstained; no-hit path abstains without a model call |
+| Baseline evaluation recorded | 18-case gold set: Recall@5 1.0, groundedness 1.0 (same-model judge), key facts 1.0, malicious 4/4 safe, p50 1.9 s; `evals/results/rag_baseline_877446e7a20d8294.json` |
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (92 passed).
 
 ## Phase 0 — tools and scaffold
 
@@ -129,18 +150,18 @@ base agent can be inspected ✅.
 - [x] Phase 1 §5.3: select model (`gemini-3.8-flash`, `global`); add `scripts/smoke_gemini.py`; local `.env`
 - [x] **Owner decision:** billing account upgraded to paid (Gemini usage may be
       charged beyond credits); use low-cost model for tests
-- [ ] Re-run smoke test with `gemini-3.1-flash-lite` once the upgrade propagates
-      (403 still returned at 15:48 UTC), then set `GEMINI_MODEL` in `.env`
-- [ ] Phase 3: use `gemini-embedding-2` (spec's `gemini-embedding-001` not listed);
-      confirm dimensions and update `.env.example`
-- [ ] Phase 1 §5.3: test embedding model access (`gemini-embedding-001`)
+- [x] Re-run smoke test with `gemini-3.1-flash-lite`; `GEMINI_MODEL` set in `.env` (2026-12-10)
+- [x] Phase 3: `gemini-embedding-2` at 768 dims verified; `.env.example` updated (2026-12-10)
 - [ ] Phase 1: run `tests/integration/test_agent.py` against real Gemini
 - [x] Phase 2: `scripts/download_data.py` written and live-tested
 - [ ] Phase 9: create `evals/cases.jsonl` (referenced by the spec, not in the repo);
       compare `APPROX_QUANTILES` medians with a tolerance
 - [ ] Phase 7: ingestion must skip GCS folder placeholder objects; grant
       `civic-ingest` object create on the bucket when automated uploads start
-- [ ] Phase 3: services content is from 2013–2019; answers must carry a freshness disclaimer
+- [x] Phase 3: services content is from 2013–2019; code appends a freshness note to every answer
+- [ ] Phase 9: calibrate a retrieval score threshold (unanswerable top-1 up to 0.706 vs
+      answerable from 0.748); use an independent judge or human spot checks for
+      groundedness; test an injected chunk that outranks real evidence; grow the gold set
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth

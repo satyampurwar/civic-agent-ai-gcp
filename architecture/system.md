@@ -1,8 +1,15 @@
 # CivicAgent AI — System Architecture
 
 Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
-**planned / local-tested / cloud-tested / optional-not-built**. As of Phase 0
-every component below is **planned**; only the generated ADK scaffold exists.
+**planned / local-tested / cloud-tested / optional-not-built**.
+
+| Component | Status |
+|---|---|
+| Cloud Storage immutable snapshot | cloud-tested (Phase 2) |
+| BigQuery raw and curated tables, authorized analytical view | cloud-tested (Phase 2) |
+| Agent Retrieval collection (exact KNN) and Gemini embeddings | cloud-tested (Phase 3, loaded by local scripts, not the worker yet) |
+| Grounded answers with validated citations (`app/services/rag.py`) | cloud-tested as a library (Phase 3); knowledge specialist not built |
+| Everything else | planned |
 
 ## Request, data and control planes
 

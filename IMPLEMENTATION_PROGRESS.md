@@ -15,7 +15,7 @@ credit balance, expiry, account email) belong in gitignored
 | 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | `4fbbbdf`, `3e25cc2`, `476b8a8` |
 | 3 | RAG and embeddings (Agent Retrieval) | **Complete (cloud-tested)** | 2026-12-10 | `b951b6a`, `d2f095f`, `acb4555`, `e90f56b` |
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
-| 5 | Safe SQL and MCP | Not started | — | — |
+| 5 | Safe SQL and MCP | **In progress** (Steps 1–2 done: SQL validator and text-to-SQL path, local workflow against real BigQuery) | — | — |
 | 6 | Firestore, auth and approvals | Not started | — | — |
 | 7 | Cloud deployment and event ingestion | Not started | — | — |
 | 8 | API edge and frontend | Not started | — | — |
@@ -60,6 +60,7 @@ Created by the owner in the Console; verified read-only by the agent.
 
 | 2026-12-10 | Phase 3 (~30,500 embedding tokens; ~50 flash-lite calls in Step 9; 202-object KNN collection; ~0.5 MB in GCS) | not yet reported (estimated < $0.05; collection $0.01/month by calculator) | — | — | Token counts × list price; check Billing → Reports after 24 h |
 | 2026-12-10 | Phase 4 (local ADK Web UI and `/chat` runs: roughly 20 turns, each 1–4 flash-lite calls plus one query embedding and search; no new resources) | not yet reported (estimated < $0.05) | — | — | Check Billing → Reports after 24 h |
+| 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.6–4.8 MB processed each, about 16.5 MB in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | Bytes processed from ADK events; bytes billed pending the owner's job-history screenshot; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -121,6 +122,23 @@ Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (148 passed).
 Known gaps carried forward: sessions are in memory (durable app-owned state in
 Firestore with Phase 6/7); no verified user identity yet (cloud mode rejects
 all `/chat` calls); stub data in analytics, lookup and proposal.
+
+## Phase 5 — safe SQL and MCP (in progress)
+
+Details in `docs/build-log.md`; raw ADK events in
+`docs/evidence/phase5-step2-adk-events.md`. No GCP resources or IAM were
+changed in Steps 1–2; local runs use the owner's ADC.
+
+| Done criterion (spec §9) | Result so far |
+|---|---|
+| Model SQL is validated before execution | `app/security/sql_validator.py`: one allowlisted `SELECT` over the serving view only, `LIMIT` ≤ 100; 55 unit tests incl. ~40 attack cases. Each query is then dry-run (cap 100 MB), run with `maximum_bytes_billed`, labels `app=civic-agent`, `component=analytics`, 20 s timeout |
+| Analytics answers match baselines | ADK Web (real Gemini and BigQuery): noise by borough and heat by borough match baselines 02 and 04 exactly; median hours to close matches baseline 05 for NYPD, HPD, DOT, DEP (DSNY 30 vs 29, different `APPROX_QUANTILES` bucket counts) |
+| Unsafe or out-of-range requests refused | "Delete all rows" → unsupported, no SQL. "December 2024" first gave a false answer (planner reported the coverage week as the requested range); fixed with a code check of dates named in the question plus prompt changes; re-run returned the coverage message with no query |
+| Runtime identity denied outside the view | Pending (Step 3; needs a temporary Token Creator grant, owner approval) |
+| MCP server with parameterized tools | Pending (Steps 4–5) |
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (244 passed;
+a fake BigQuery client is used by every unit test).
 
 ## Phase 0 — tools and scaffold
 
@@ -187,8 +205,18 @@ base agent can be inspected ✅.
       answerable from 0.748); use an independent judge or human spot checks for
       groundedness; test an injected chunk that outranks real evidence; grow the gold set
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
-- [ ] Phase 5: replace the `get_request_counts` and `lookup_request` stubs with
-      the validated BigQuery path and the MCP server
+- [x] Phase 5: replace the analytics stub and `get_request_counts` with the
+      validated BigQuery path (2026-12-11)
+- [ ] Phase 5: owner to send the BigQuery job-history screenshot (bytes billed
+      for the 4 Step 2 queries)
+- [ ] Phase 5 Step 3: denied-query test as `civic-agent` (temporary Token
+      Creator grant, owner approval; remove the same day)
+- [ ] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency
+      summaries), MCP Inspector check, replace the `lookup_request` stub
+- [ ] Phase 5: decide whether MCP auth-failure tests wait for a private
+      Cloud Run deployment (Phase 7)
+- [ ] Later: validator could also check `created_date` filters in the SQL
+      itself (today the date check uses the plan's range and the question text)
 - [ ] Phase 6: replace `propose_mock_ticket` with the action policy service;
       move session state to the Firestore `sessions` database with
       optimistic versioning

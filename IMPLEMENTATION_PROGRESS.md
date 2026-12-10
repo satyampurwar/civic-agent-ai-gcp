@@ -134,7 +134,7 @@ changed in Steps 1–2; local runs use the owner's ADC.
 | Model SQL is validated before execution | `app/security/sql_validator.py`: one allowlisted `SELECT` over the serving view only, `LIMIT` ≤ 100; 55 unit tests incl. ~40 attack cases. Each query is then dry-run (cap 100 MB), run with `maximum_bytes_billed`, labels `app=civic-agent`, `component=analytics`, 20 s timeout |
 | Analytics answers match baselines | ADK Web (real Gemini and BigQuery): noise by borough and heat by borough match baselines 02 and 04 exactly; median hours to close matches baseline 05 for NYPD, HPD, DOT, DEP (DSNY 30 vs 29, different `APPROX_QUANTILES` bucket counts) |
 | Unsafe or out-of-range requests refused | "Delete all rows" → unsupported, no SQL. "December 2024" first gave a false answer (planner reported the coverage week as the requested range); fixed with a code check of dates named in the question plus prompt changes; re-run returned the coverage message with no query |
-| Runtime identity denied outside the view | Pending (Step 3; needs a temporary Token Creator grant, owner approval) |
+| Runtime identity denied outside the view | `civic-mcp` tested in Phase 2 (view allowed; base table and DML denied). `civic-agent` test deferred to Phase 7 by the owner (run on the deployed Cloud Run identity, no temporary grant) |
 | MCP server with parameterized tools | Pending (Steps 4–5) |
 
 Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (244 passed;
@@ -209,8 +209,10 @@ base agent can be inspected ✅.
       validated BigQuery path (2026-12-11)
 - [x] Phase 5: bytes billed for the 4 Step 2 queries recorded from Job history
       (40 MiB in total)
-- [ ] Phase 5 Step 3: denied-query test as `civic-agent` (temporary Token
-      Creator grant, owner approval; remove the same day)
+- [ ] Phase 7: denied-query test as `civic-agent` on the deployed Cloud Run
+      identity (view SELECT allowed; base-table SELECT and DML denied).
+      Owner deferred it from Phase 5 Step 3 (2026-12-11) to avoid a
+      temporary Token Creator grant; `civic-mcp` was already tested in Phase 2
 - [ ] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency
       summaries), MCP Inspector check, replace the `lookup_request` stub
 - [ ] Phase 5: decide whether MCP auth-failure tests wait for a private

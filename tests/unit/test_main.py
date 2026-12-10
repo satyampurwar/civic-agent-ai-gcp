@@ -1,0 +1,170 @@
+"""HTTP API tests: real workflow graph, scripted model, local test identity."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+from scripted import ScriptedModel, install
+
+from app import main
+from app.agents import nodes
+
+USER_A = {"X-Test-User": "local-test-user-a"}
+USER_B = {"X-Test-User": "local-test-user-b"}
+
+
+@pytest.fixture
+def local_env(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "local")
+    for marker in main.CLOUD_MARKERS:
+        monkeypatch.delenv(marker, raising=False)
+
+
+@pytest.fixture
+def client(local_env):
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def chat(client, message, headers=USER_A, **extra):
+    return client.post("/chat", json={"message": message, **extra}, headers=headers)
+
+
+def test_healthz_is_minimal(client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert len(response.headers["X-Trace-Id"]) == 32
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Test-User": "admin"}, {"X-Test-User": ""}])
+def test_chat_requires_a_local_test_identity(client, headers):
+    response = chat(client, "hot water?", headers=headers)
+    assert response.status_code == 401
+    body = response.json()
+    assert body == {"error": "unauthenticated", "trace_id": body["trace_id"]}
+    assert body["trace_id"] == response.headers["X-Trace-Id"]
+
+
+def test_cloud_env_rejects_test_identity(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "cloud")
+    with TestClient(main.app) as client:
+        assert chat(client, "hot water?").status_code == 401
+
+
+def test_startup_fails_when_local_bypass_runs_on_cloud_run(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.setenv("K_SERVICE", "civic-agent")
+    with pytest.raises(RuntimeError, match="not allowed on Cloud Run"):
+        with TestClient(main.app):
+            pass
+
+
+def test_startup_fails_on_unknown_app_env(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "prod-ish")
+    with pytest.raises(RuntimeError, match="APP_ENV must be"):
+        with TestClient(main.app):
+            pass
+
+
+def test_knowledge_answer_has_citations_and_no_router_output(
+    client, monkeypatch, knowledge_backend
+):
+    install(monkeypatch, ScriptedModel({"route": "knowledge", "reason": "rule"}))
+    response = chat(client, "Minimum hot water temperature?")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"].startswith("Hot water must be at least 120°F.")
+    assert '"route"' not in body["answer"]
+    assert body["route"] == "knowledge"
+    assert body["trajectory"] == ["retrieve_service_knowledge", "grounded_answer"]
+    [citation] = body["citations"]
+    assert citation["chunk_id"] == "svc-1813-vabc-c000"
+    assert citation["doc_id"] == "svc-1813-vabc"
+    assert citation["source_url"] == "https://www1.nyc.gov/x"
+    assert citation["retrieved_at"].endswith("+00:00")
+    assert body["trace_id"] == response.headers["X-Trace-Id"]
+    assert body["proposal_id"] is None
+
+
+def test_proposal_returns_id_status_and_note(client, monkeypatch):
+    args = {"complaint_type": "pothole", "location": "5th Ave", "details": "Deep"}
+    install(
+        monkeypatch,
+        ScriptedModel({"route": "proposal"}, tool_call=("propose_mock_ticket", args)),
+    )
+    body = chat(client, "Report a pothole on 5th Ave").json()
+    assert body["proposal_id"].startswith("mock-")
+    assert body["status"] == "pending_human_approval"
+    assert body["trajectory"] == ["propose_mock_ticket"]
+    assert body["answer"].endswith(nodes.PROPOSAL_NOTE)
+    assert body["citations"] == []
+
+
+def test_session_is_reused_without_stale_turn_data(
+    client, monkeypatch, knowledge_backend
+):
+    model = ScriptedModel({"route": "knowledge"})
+    install(monkeypatch, model)
+    first = chat(client, "Minimum hot water temperature?").json()
+    model.decision = {"route": "unsupported"}
+    second = chat(client, "Weather tomorrow?", session_id=first["session_id"]).json()
+    assert second["session_id"] == first["session_id"]
+    assert second["answer"] == nodes.UNSUPPORTED_MESSAGE
+    assert second["route"] == "unsupported"
+    assert second["citations"] == [] and second["trajectory"] == []
+
+
+def test_session_belongs_to_its_user(client, monkeypatch):
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+    session_id = chat(client, "help").json()["session_id"]
+    response = chat(client, "help", headers=USER_B, session_id=session_id)
+    assert response.status_code == 404
+    assert response.json()["error"] == "session_not_found"
+
+
+def test_concurrent_turn_on_same_session_is_rejected(client, monkeypatch):
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+    session_id = chat(client, "help").json()["session_id"]
+    client.app.state.busy_sessions.add(("local-test-user-a", session_id))
+    response = chat(client, "help", session_id=session_id)
+    assert response.status_code == 409
+    assert response.json()["error"] == "session_busy"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"message": "x" * (nodes.MAX_MESSAGE_CHARS + 1)},
+        {"message": ""},
+        {"message": "hi", "user_id": "someone-else"},
+        {"message": "hi", "session_id": "../../etc"},
+    ],
+)
+def test_invalid_requests_get_a_stable_code_without_echo(client, payload):
+    response = client.post("/chat", json=payload, headers=USER_A)
+    assert response.status_code == 422
+    assert set(response.json()) == {"error", "trace_id"}
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_deadline_returns_504(client, monkeypatch):
+    async def slow_turn(*args):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(main, "run_turn", slow_turn)
+    monkeypatch.setattr(main, "CHAT_DEADLINE_S", 0.05)
+    response = chat(client, "hot water?")
+    assert response.status_code == 504
+    assert response.json()["error"] == "deadline_exceeded"
+
+
+def test_unexpected_error_hides_details(client, monkeypatch):
+    async def broken_turn(*args):
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(main, "run_turn", broken_turn)
+    response = chat(client, "hot water?")
+    assert response.status_code == 500
+    assert response.json()["error"] == "internal_error"
+    assert "secret" not in response.text

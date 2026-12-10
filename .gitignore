@@ -108,3 +108,8 @@ Thumbs.db
 !.vscode/settings.json
 !.vscode/extensions.json
 .history/
+
+# Postman desktop sync (workspace IDs, generated copies); keep only the exported collection JSON
+.postman/
+postman/collections/
+postman/globals/

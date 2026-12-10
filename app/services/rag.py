@@ -49,6 +49,7 @@ class Citation:
     chunk_id: str
     title: str
     source_url: str
+    doc_id: str = ""
 
 
 @dataclass
@@ -79,7 +80,7 @@ def validate(model_answer: ModelAnswer, hits: list[Hit]) -> RagAnswer:
     for chunk_id in dict.fromkeys(model_answer.citations):
         if chunk_id in by_id:
             hit = by_id[chunk_id]
-            valid.append(Citation(hit.chunk_id, hit.title, hit.source_url))
+            valid.append(Citation(hit.chunk_id, hit.title, hit.source_url, hit.doc_id))
         else:
             invalid.append(chunk_id)
     abstained = model_answer.abstained or not valid

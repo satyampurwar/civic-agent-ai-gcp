@@ -101,6 +101,19 @@ def test_proposal_returns_id_status_and_note(client, monkeypatch):
     assert body["citations"] == []
 
 
+def test_analytics_returns_rows_sql_and_coverage(client, monkeypatch):
+    install(monkeypatch, ScriptedModel({"route": "analytics"}))
+    body = chat(client, "Noise complaints by borough?").json()
+    assert body["route"] == "analytics"
+    assert body["trajectory"] == ["validate_sql", "dry_run", "execute_sql"]
+    analytics = body["analytics"]
+    assert analytics["rows"][0] == {"borough": "BROOKLYN", "n": 1200}
+    assert "`demo-project-123.serving.request_analytics`" in analytics["sql"]
+    assert analytics["snapshot_id"] == "snap-test"
+    assert analytics["coverage"] == "2025-01-01 to 2025-01-07"
+    assert '"sql"' not in body["answer"] and body["answer"].startswith("Summary.")
+
+
 def test_session_is_reused_without_stale_turn_data(
     client, monkeypatch, knowledge_backend
 ):

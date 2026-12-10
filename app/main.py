@@ -30,7 +30,7 @@ logger = logging.getLogger("civic.api")
 
 CHAT_DEADLINE_S = 30.0
 MAX_CITATIONS = 5
-ROUTER_AUTHOR = "router"
+INTERNAL_AUTHORS = frozenset({"router", "analytics_planner"})
 LOCAL_TEST_SUBJECTS = frozenset({"local-test-user-a", "local-test-user-b"})
 CLOUD_MARKERS = ("K_SERVICE", "K_REVISION", "CLOUD_RUN_JOB")
 
@@ -56,9 +56,18 @@ class CitationOut(BaseModel):
     retrieved_at: str
 
 
+class AnalyticsOut(BaseModel):
+    rows: list[dict] = Field(max_length=100)
+    sql: str
+    snapshot_id: str
+    coverage: str
+    bytes_processed: int | None = None
+
+
 class ChatResponse(BaseModel):
     answer: str
     citations: list[CitationOut] = Field(default_factory=list)
+    analytics: AnalyticsOut | None = None
     route: str | None = None
     trajectory: list[str] = Field(default_factory=list)
     proposal_id: str | None = None
@@ -165,6 +174,7 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
     citations: list[dict] = []
     route = None
     proposal: dict = {}
+    analytics = None
     async for event in runner.run_async(
         user_id=subject,
         session_id=session_id,
@@ -180,7 +190,9 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
             result = response.response or {}
             if response.name == "propose_mock_ticket" and result.get("proposal_id"):
                 proposal = result
-        if event.partial or event.author == ROUTER_AUTHOR or not event.content:
+        if isinstance(delta.get("analytics"), dict):
+            analytics = delta["analytics"]
+        if event.partial or event.author in INTERNAL_AUTHORS or not event.content:
             continue
         texts.extend(
             p.text for p in event.content.parts or [] if p.text and not p.thought
@@ -191,6 +203,7 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
         "citations": citations[:MAX_CITATIONS],
         "route": route,
         "proposal": proposal,
+        "analytics": analytics,
     }
 
 
@@ -228,6 +241,7 @@ async def chat(
     return ChatResponse(
         answer="\n\n".join(turn["texts"]),
         citations=[CitationOut(**c) for c in turn["citations"]],
+        analytics=AnalyticsOut(**turn["analytics"]) if turn["analytics"] else None,
         route=turn["route"],
         trajectory=turn["trajectory"],
         proposal_id=turn["proposal"].get("proposal_id"),

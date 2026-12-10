@@ -66,18 +66,111 @@ def test_knowledge_backend_failure_gives_fixed_reply(monkeypatch):
     assert state["trajectory"] == ["retrieve_service_knowledge:error"]
 
 
-def test_analytics_route_uses_only_its_stub_tool(monkeypatch):
+def plan(sql: str, start="2025-01-01", end="2025-01-07") -> dict:
+    return {
+        "sql": sql,
+        "assumptions": [],
+        "requested_date_range": {"start": start, "end": end},
+    }
+
+
+VIEW = "`PROJECT_ID.serving.request_analytics`"
+
+
+def test_analytics_plans_validates_runs_and_shows_sql(monkeypatch, fake_bigquery):
+    model = ScriptedModel({"route": "analytics"})
+    texts, calls, state = run(monkeypatch, "Noise complaints by borough?", model)
+    assert calls == []
+    assert model.declared_tools["planner"] == []
+    assert model.declared_tools["explainer"] == []
+    assert texts[-2] == "Summary."
+    answer = texts[-1]
+    assert "| borough | n |" in answer and "| BROOKLYN | 1200 |" in answer
+    assert "`demo-project-123.serving.request_analytics`" in answer
+    assert "created 2025-01-01 to 2025-01-07 (snapshot snap-test)" in answer
+    assert "noise means complaint_type containing NOISE" in answer
+    assert '"sql"' not in "".join(texts[-2:])
+    dry, real = fake_bigquery.calls
+    assert dry[1].dry_run and not dry[1].use_query_cache
+    assert real[1].maximum_bytes_billed == 100_000_000
+    assert state["trajectory"] == ["validate_sql", "dry_run", "execute_sql"]
+    assert "BROOKLYN" in model.explainer_inputs[0]
+    assert "requests created 2025-01-01 to 2025-01-07" in model.explainer_inputs[0]
+
+
+def test_analytics_retries_fixable_rejection(monkeypatch, fake_bigquery):
     model = ScriptedModel(
         {"route": "analytics"},
-        tool_call=(
-            "get_request_counts",
-            {"complaint_type": "noise", "borough": "BROOKLYN"},
-        ),
+        plans=[
+            plan(f"SELECT * FROM {VIEW}"),
+            plan(f"SELECT COUNT(*) AS n FROM {VIEW}"),
+        ],
     )
-    texts, calls, _ = run(monkeypatch, "How many noise complaints in Brooklyn?", model)
-    assert calls == ["get_request_counts"]
-    assert model.declared_tools["specialist"] == ["get_request_counts"]
-    assert texts[-2:] == ["Specialist reply.", nodes.SAMPLE_NOTE]
+    texts, _, _ = run(monkeypatch, "How many requests?", model)
+    assert len(model.planner_inputs) == 2
+    assert "rejected (rejected:star_not_allowed)" in model.planner_inputs[1]
+    assert texts[-2] == "Summary."
+    assert len(fake_bigquery.calls) == 2
+
+
+def test_analytics_never_retries_mutation(monkeypatch, fake_bigquery):
+    model = ScriptedModel(
+        {"route": "analytics"}, plans=[plan(f"DELETE FROM {VIEW} WHERE TRUE")]
+    )
+    texts, _, state = run(monkeypatch, "Delete all requests", model)
+    assert len(model.planner_inputs) == 1
+    assert texts[-1] == nodes.ANALYTICS_FAILED
+    assert state["trajectory"] == ["sql:rejected:not_select"]
+    assert fake_bigquery.calls == []
+
+
+def test_analytics_stops_after_two_corrections(monkeypatch, fake_bigquery):
+    model = ScriptedModel({"route": "analytics"}, plans=[plan(f"SELECT * FROM {VIEW}")])
+    texts, _, _ = run(monkeypatch, "Everything", model)
+    assert len(model.planner_inputs) == nodes.MAX_SQL_ATTEMPTS
+    assert texts[-1] == nodes.ANALYTICS_FAILED
+    assert fake_bigquery.calls == []
+
+
+def test_analytics_rejects_dates_outside_snapshot(monkeypatch, fake_bigquery):
+    model = ScriptedModel(
+        {"route": "analytics"},
+        plans=[plan(f"SELECT COUNT(*) FROM {VIEW}", "2024-12-01", "2024-12-31")],
+    )
+    texts, _, _ = run(monkeypatch, "Noise in December 2024?", model)
+    assert "covers requests created 2025-01-01 to 2025-01-07 only" in texts[-1]
+    assert len(model.planner_inputs) == 1
+    assert fake_bigquery.calls == []
+
+
+def test_analytics_rejects_question_dates_the_plan_hid(monkeypatch, fake_bigquery):
+    model = ScriptedModel(
+        {"route": "analytics"},
+        plans=[plan(f"SELECT COUNT(*) FROM {VIEW}", "2025-01-01", "2025-01-07")],
+    )
+    texts, _, state = run(
+        monkeypatch, "How many noise complaints were there in December 2024?", model
+    )
+    assert "covers requests created 2025-01-01 to 2025-01-07 only" in texts[-1]
+    assert state["trajectory"] == ["sql:out_of_coverage"]
+    assert fake_bigquery.calls == [] and model.explainer_inputs == []
+
+
+def test_analytics_invalid_plan_json_is_retried(monkeypatch, fake_bigquery):
+    model = ScriptedModel(
+        {"route": "analytics"},
+        plans=['{"sql": "SELECT', plan(f"SELECT COUNT(*) AS n FROM {VIEW}")],
+    )
+    texts, _, _ = run(monkeypatch, "How many requests?", model)
+    assert "rejected (invalid_plan)" in model.planner_inputs[1]
+    assert texts[-2] == "Summary."
+
+
+def test_analytics_over_budget_is_not_executed(monkeypatch, fake_bigquery):
+    fake_bigquery.dry_bytes = 10**12
+    texts, _, _ = run(monkeypatch, "Noise?", ScriptedModel({"route": "analytics"}))
+    assert texts[-1] == nodes.ANALYTICS_ERRORS["over_budget"]
+    assert len(fake_bigquery.calls) == 1
 
 
 def test_proposal_route_never_gets_approve_or_create(monkeypatch):
@@ -135,8 +228,10 @@ def test_compound_runs_both_branches_and_merges(monkeypatch, knowledge_backend):
     )
     merged = texts[-1]
     assert merged.startswith("Hot water must be at least 120°F.")
-    assert "noise requests in Queens, 2025-01-01 to 2025-01-08" in merged
-    assert nodes.SAMPLE_NOTE in merged
+    assert (
+        "1,585 noise requests in Queens, created 2025-01-01 to 2025-01-07 "
+        "(NYC 311 snapshot snap-test)" in merged
+    )
     assert state["trajectory"] == ["retrieve_service_knowledge", "get_request_counts"]
     assert calls == [] and "specialist" not in model.declared_tools
     assert knowledge_backend == ["How do I report a noise complaint?"]
@@ -202,11 +297,11 @@ def test_step_budget_stops_tool_loop(monkeypatch):
     from app.agents.specialists import MAX_AGENT_STEPS, STEP_LIMIT_MESSAGE
 
     model = ScriptedModel(
-        {"route": "analytics"},
-        tool_call=("get_request_counts", {"complaint_type": "noise"}),
+        {"route": "proposal"},
+        tool_call=("propose_mock_ticket", PROPOSE_ARGS),
         loop_forever=True,
     )
-    texts, calls, _ = run(monkeypatch, "count noise forever", model)
+    texts, calls, _ = run(monkeypatch, "draft forever", model)
     assert model.specialist_calls == MAX_AGENT_STEPS - 1
     assert len(calls) == MAX_AGENT_STEPS - 1
     assert STEP_LIMIT_MESSAGE in texts

@@ -20,8 +20,20 @@ def call_response(name: str, args: dict, preamble: str | None = None) -> LlmResp
     return LlmResponse(content=types.Content(role="model", parts=parts))
 
 
+DEFAULT_PLAN = {
+    "sql": (
+        "SELECT borough, COUNT(*) AS n "
+        "FROM `PROJECT_ID.serving.request_analytics` "
+        "WHERE UPPER(complaint_type) LIKE '%NOISE%' GROUP BY borough"
+    ),
+    "assumptions": ["noise means complaint_type containing NOISE"],
+    "requested_date_range": {"start": "2025-01-01", "end": "2025-01-07"},
+}
+
+
 class ScriptedModel:
-    """Router returns `decision`; specialists call their tool once, then reply."""
+    """Router returns `decision`; the planner returns `plans` in turn;
+    specialists call their tool once, then reply."""
 
     def __init__(
         self,
@@ -29,11 +41,15 @@ class ScriptedModel:
         tool_call: tuple[str, dict] | None = None,
         loop_forever: bool = False,
         preamble: str | None = None,
+        plans: list | None = None,
     ):
         self.decision = decision
         self.tool_call = tool_call
         self.loop_forever = loop_forever
         self.preamble = preamble
+        self.plans = plans or [DEFAULT_PLAN]
+        self.planner_inputs: list[str] = []
+        self.explainer_inputs: list[str] = []
         self.specialist_inputs: list[str] = []
         self.declared_tools: dict[str, list[str]] = {}
         self.specialist_calls = 0
@@ -50,6 +66,20 @@ class ScriptedModel:
             self.declared_tools["router"] = tools
             raw = self.decision
             yield text_response(raw if isinstance(raw, str) else json.dumps(raw))
+            return
+        text = " ".join(
+            p.text or "" for c in llm_request.contents for p in c.parts or []
+        )
+        if "Write one BigQuery Standard SQL" in instruction:
+            self.declared_tools["planner"] = tools
+            plan = self.plans[min(len(self.planner_inputs), len(self.plans) - 1)]
+            self.planner_inputs.append(text)
+            yield text_response(plan if isinstance(plan, str) else json.dumps(plan))
+            return
+        if "Summarize the query result" in instruction:
+            self.declared_tools["explainer"] = tools
+            self.explainer_inputs.append(text)
+            yield text_response("Summary.")
             return
         self.declared_tools["specialist"] = tools
         self.specialist_calls += 1

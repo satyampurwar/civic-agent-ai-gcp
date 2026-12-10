@@ -3,7 +3,12 @@ from google.adk.apps import App
 from google.adk.workflow import DEFAULT_ROUTE, JoinNode
 
 from app.agents import nodes
-from app.agents.specialists import analytics_agent, proposal_agent, router_agent
+from app.agents.specialists import (
+    analytics_explainer,
+    analytics_planner,
+    proposal_agent,
+    router_agent,
+)
 from app.schemas.routing import Route
 
 compound_join = JoinNode(name="compound_join")
@@ -27,7 +32,7 @@ root_agent = Workflow(
             nodes.dispatch,
             {
                 Route.KNOWLEDGE.value: nodes.answer_knowledge,
-                Route.ANALYTICS.value: analytics_agent,
+                Route.ANALYTICS.value: analytics_planner,
                 Route.LOOKUP.value: nodes.lookup,
                 Route.PROPOSAL.value: proposal_agent,
                 Route.COMPOUND.value: (
@@ -49,7 +54,17 @@ root_agent = Workflow(
                 DEFAULT_ROUTE: nodes.compound_done,
             },
         ),
-        (analytics_agent, nodes.analytics_note),
+        (
+            analytics_planner,
+            nodes.execute_sql,
+            {
+                "ok": analytics_explainer,
+                "retry": analytics_planner,
+                "stop": nodes.analytics_done,
+                DEFAULT_ROUTE: nodes.analytics_done,
+            },
+        ),
+        (analytics_explainer, nodes.analytics_answer),
         (proposal_agent, nodes.proposal_note),
     ],
 )

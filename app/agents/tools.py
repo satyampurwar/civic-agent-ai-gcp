@@ -4,9 +4,9 @@ Each tool takes strictly typed arguments, returns a bounded JSON-safe dict and
 never raises to the model: failures come back as `{"status": "error", ...}`.
 Snapshot, collection and model settings come from server configuration only.
 
-Analytics, lookup and proposal tools are stubs until their backends exist
-(Phases 5-6). They return clearly labelled sample data and never touch real
-systems.
+Request counts come from the guarded BigQuery path. Lookup and proposal tools
+are stubs until their backends exist (Phases 5-6); they return clearly
+labelled sample data and never touch real systems.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ MAX_QUESTION_CHARS = 500
 MAX_EVIDENCE_CHARS = 1500
 MAX_FIELD_CHARS = 200
 TOP_K = 5
-SNAPSHOT_RANGE = "2025-01-01 to 2025-01-08"
+SNAPSHOT_RANGE = "2025-01-01 to 2025-01-07"
 
 
 @cache
@@ -104,33 +104,40 @@ def retrieve_service_knowledge(question: str) -> dict:
     }
 
 
-def _stable_number(*parts: str, low: int, high: int) -> int:
-    digest = hashlib.sha256("|".join(parts).encode()).hexdigest()
-    return low + int(digest[:8], 16) % (high - low)
-
-
 def get_request_counts(complaint_type: str, borough: Borough | None = None) -> dict:
-    """Count NYC 311 service requests in the data snapshot (SAMPLE DATA STUB).
+    """Count NYC 311 service requests in the data snapshot (BigQuery).
 
     Args:
         complaint_type: Complaint category in plain words, e.g. "noise" or "heat".
         borough: Optional NYC borough to filter by.
 
     Returns:
-        A dict with `status`, `sample_data` (always true for now), `count`,
-        `date_range` and `note`. Figures are placeholders, not real data.
+        A dict with `status` and, on success, `count`, `complaint_type`,
+        `borough`, `date_range`, `snapshot_id` and `sql`.
     """
-    complaint_type = complaint_type.strip().lower()
-    if not complaint_type or len(complaint_type) > MAX_FIELD_CHARS:
-        return {"status": "error", "message": "invalid complaint_type"}
+    from app.services.analytics import (
+        COMPLAINT_PATTERN,
+        AnalyticsError,
+        bq_client,
+        count_requests,
+        load_config,
+    )
+
+    if not COMPLAINT_PATTERN.fullmatch(complaint_type.strip()):
+        return {"status": "error", "message": "invalid_complaint_type"}
+    try:
+        config = load_config()
+        result = count_requests(complaint_type, borough, config, bq_client())
+    except AnalyticsError as exc:
+        return {"status": "error", "message": exc.code}
     return {
         "status": "ok",
-        "sample_data": True,
-        "complaint_type": complaint_type,
+        "complaint_type": complaint_type.strip().lower(),
         "borough": borough or "ALL",
-        "date_range": SNAPSHOT_RANGE,
-        "count": _stable_number(complaint_type, borough or "", low=50, high=5000),
-        "note": "Placeholder figure. Real BigQuery analytics arrive in Phase 5.",
+        "count": result["count"],
+        "date_range": config.coverage,
+        "snapshot_id": result["snapshot_id"],
+        "sql": result["sql"],
     }
 
 

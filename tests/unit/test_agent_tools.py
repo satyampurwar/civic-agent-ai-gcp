@@ -81,21 +81,47 @@ def test_backend_failure_is_returned_not_raised(fake_backend, monkeypatch):
 
 def test_specialists_hold_only_contracted_tools():
     from app.agent import root_agent
-    from app.agents.specialists import analytics_agent, proposal_agent, router_agent
+    from app.agents.specialists import (
+        analytics_explainer,
+        analytics_planner,
+        proposal_agent,
+        router_agent,
+    )
 
     assert root_agent.name == "civic_supervisor"
     assert router_agent.tools == []
-    assert [t.__name__ for t in analytics_agent.tools] == ["get_request_counts"]
+    assert analytics_planner.tools == [] and analytics_explainer.tools == []
     assert [t.__name__ for t in proposal_agent.tools] == ["propose_mock_ticket"]
 
 
-def test_stub_tools_are_labelled_and_bounded():
+def test_request_counts_use_parameterized_query(fake_bigquery):
     counts = tools.get_request_counts("Noise", "BROOKLYN")
-    assert (
-        counts["sample_data"] is True
-        and counts["count"] == tools.get_request_counts("noise", "BROOKLYN")["count"]
-    )
-    assert tools.get_request_counts("")["status"] == "error"
+    assert counts["status"] == "ok" and counts["count"] == 1585
+    assert counts["snapshot_id"] == "snap-test"
+    assert counts["date_range"] == "2025-01-01 to 2025-01-07"
+    sql, job_config, _ = fake_bigquery.calls[-1]
+    assert "@pattern" in sql and "Noise" not in sql
+    params = {p.name: p.value for p in job_config.query_parameters}
+    assert params["borough"] == "BROOKLYN"
+
+
+@pytest.mark.parametrize("complaint", ["", "noise'; DROP TABLE x --", "x" * 80])
+def test_request_counts_reject_bad_input_before_query(fake_bigquery, complaint):
+    assert tools.get_request_counts(complaint)["status"] == "error"
+    assert fake_bigquery.calls == []
+
+
+def test_request_counts_backend_failure_is_returned(fake_bigquery):
+    from google.api_core.exceptions import Forbidden
+
+    fake_bigquery.error = Forbidden("denied")
+    assert tools.get_request_counts("noise") == {
+        "status": "error",
+        "message": "permission_denied",
+    }
+
+
+def test_stub_tools_are_labelled_and_bounded():
     assert tools.lookup_request("123")["status"] == "error"
     assert tools.lookup_request("63577994")["sample_data"] is True
     proposal = tools.propose_mock_ticket("pothole", "5th Ave", "Deep hole")

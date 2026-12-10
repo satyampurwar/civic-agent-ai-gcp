@@ -12,12 +12,17 @@ import os
 from datetime import UTC, datetime
 
 from google.adk import Event
+from pydantic import ValidationError
 
 from app.agents.tools import _clients, get_request_counts, lookup_request, search_hits
+from app.schemas.analytics import SqlPlan
 from app.schemas.routing import parse_decision
 
 MAX_MESSAGE_CHARS = 2000
 TOOL_TIMEOUT_S = 20.0
+MAX_SQL_ATTEMPTS = 3
+MAX_ROWS_TO_MODEL = 50
+MAX_ROWS_SHOWN = 20
 PORTAL = "https://portal.311.nyc.gov"
 
 CLARIFY_MESSAGE = (
@@ -34,6 +39,23 @@ SAMPLE_NOTE = (
     "Note: this assistant is in development. The figures above are sample data, "
     "not real 311 statistics."
 )
+ANALYTICS_FAILED = (
+    "I could not answer that safely from the request data. Try a simpler "
+    "question, such as counts by borough, agency or complaint type."
+)
+ANALYTICS_ERRORS = {
+    "out_of_coverage": (
+        "The request data covers requests created {coverage} only. "
+        "Please ask about dates in that range."
+    ),
+    "over_budget": (
+        "That question would scan more data than this assistant is allowed to. "
+        "Try narrowing it."
+    ),
+    "timeout": "That query took too long. Try a narrower question.",
+    "permission_denied": "The request data is unavailable right now.",
+    "unavailable": "The request data is unavailable right now.",
+}
 PROPOSAL_NOTE = (
     "Note: nothing has been submitted to 311. Proposals are mock drafts that "
     "need human approval."
@@ -161,8 +183,102 @@ def unsupported(node_input: str):
     return Event(message=UNSUPPORTED_MESSAGE)
 
 
-def analytics_note(node_input):
-    return Event(message=SAMPLE_NOTE)
+def _plan_from(node_input) -> SqlPlan:
+    if isinstance(node_input, dict):
+        return SqlPlan.model_validate(node_input)
+    return SqlPlan.model_validate_json(str(node_input or ""))
+
+
+async def execute_sql(node_input, ctx):
+    """Validate, dry-run and run the planner's SQL; retry fixable rejections."""
+    from app.services.analytics import AnalyticsError, bq_client, load_config, run_plan
+
+    attempts = int(ctx.state.get("temp:sql_attempts", 0)) + 1
+    question = ctx.state.get("question", "")
+    try:
+        plan = _plan_from(node_input)
+        config = load_config()
+        result = await asyncio.wait_for(
+            asyncio.to_thread(run_plan, plan, config, bq_client(), question),
+            TOOL_TIMEOUT_S + 5,
+        )
+    except ValidationError:
+        error = AnalyticsError("invalid_plan", retryable=True)
+    except AnalyticsError as exc:
+        error = exc
+    except Exception:
+        error = AnalyticsError("unavailable")
+    else:
+        yield Event(
+            route="ok",
+            output={
+                "question": question,
+                "coverage": f"requests created {result['coverage']}",
+                "rows": result["rows"][:MAX_ROWS_TO_MODEL],
+                "row_count": len(result["rows"]),
+            },
+            state={
+                "analytics": result,
+                "temp:sql_attempts": attempts,
+                "trajectory": ["validate_sql", "dry_run", "execute_sql"],
+            },
+        )
+        return
+
+    state = {"temp:sql_attempts": attempts, "trajectory": [f"sql:{error.code}"]}
+    if error.retryable and attempts < MAX_SQL_ATTEMPTS:
+        yield Event(
+            route="retry",
+            output=(
+                f"User question: {question}\n"
+                f"The previous plan was rejected ({error.code}). "
+                "Write a corrected plan."
+            ),
+            state=state,
+        )
+        return
+    message = ANALYTICS_ERRORS.get(error.code, ANALYTICS_FAILED)
+    if error.code == "out_of_coverage":
+        message = message.format(coverage=load_config().coverage)
+    yield Event(message=message, state=state)
+    yield Event(route="stop")
+
+
+def _markdown_table(rows: list[dict]) -> str:
+    columns = list(rows[0])
+    lines = [
+        "| " + " | ".join(columns) + " |",
+        "|" + "---|" * len(columns),
+    ]
+    for row in rows[:MAX_ROWS_SHOWN]:
+        lines.append("| " + " | ".join(str(row[c]) for c in columns) + " |")
+    return "\n".join(lines)
+
+
+def analytics_answer(node_input, ctx):
+    """Append the exact rows, SQL and coverage under the model's summary."""
+    result = ctx.state.get("analytics") or {}
+    parts = []
+    if result.get("rows"):
+        parts.append(_markdown_table(result["rows"]))
+        if len(result["rows"]) > MAX_ROWS_SHOWN:
+            parts.append(f"(first {MAX_ROWS_SHOWN} of {len(result['rows'])} rows)")
+    if result.get("assumptions"):
+        parts.append(
+            "Assumptions:\n" + "\n".join(f"- {a}" for a in result["assumptions"])
+        )
+    parts.append(f"SQL:\n```sql\n{result.get('sql', '')}\n```")
+    parts.append(
+        f"Data: NYC 311 requests created {result.get('coverage', '')} "
+        f"(snapshot {result.get('snapshot_id', '')}), "
+        f"{result.get('bytes_processed') or 0:,} bytes processed."
+    )
+    return Event(message="\n\n".join(parts))
+
+
+def analytics_done(node_input):
+    """End of an analytics request that stopped with an explained error."""
+    return Event(state={"analytics_stopped": True})
 
 
 def proposal_note(node_input):
@@ -192,12 +308,17 @@ async def compound_knowledge(node_input: str, ctx):
     )
 
 
-def compound_analytics(node_input: str, ctx):
+async def compound_analytics(node_input: str, ctx):
     """Parallel branch: complaint type and borough come from the validated route."""
     route = ctx.state.get("route") or {}
     try:
-        counts = get_request_counts(
-            route.get("complaint_type") or "", route.get("borough")
+        counts = await asyncio.wait_for(
+            asyncio.to_thread(
+                get_request_counts,
+                route.get("complaint_type") or "",
+                route.get("borough"),
+            ),
+            TOOL_TIMEOUT_S,
         )
     except Exception:
         counts = {"status": "error"}
@@ -225,7 +346,8 @@ async def merge_compound(node_input: dict, ctx):
         )
         parts.append(
             f"Request counts: {counts['count']:,} {counts['complaint_type']} requests "
-            f"in {area}, {counts['date_range']}. {SAMPLE_NOTE}"
+            f"in {area}, created {counts['date_range']} "
+            f"(NYC 311 snapshot {counts['snapshot_id']})."
         )
     else:
         parts.append("Request counts: unavailable right now.")

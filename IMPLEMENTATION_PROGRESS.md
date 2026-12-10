@@ -14,7 +14,7 @@ credit balance, expiry, account email) belong in gitignored
 | 1 | GCP foundation, IAM and Gemini | **In progress** (§5.1 done except budget confirmation; §5.2 and §5.3 done) | — | — |
 | 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | `4fbbbdf`, `3e25cc2`, `476b8a8` |
 | 3 | RAG and embeddings (Agent Retrieval) | **Complete (cloud-tested)** | 2026-12-10 | `b951b6a`, `d2f095f`, `acb4555`, `e90f56b` |
-| 4 | ADK orchestration | Not started | — | — |
+| 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
 | 5 | Safe SQL and MCP | Not started | — | — |
 | 6 | Firestore, auth and approvals | Not started | — | — |
 | 7 | Cloud deployment and event ingestion | Not started | — | — |
@@ -59,6 +59,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-09 | Phase 2 (~10 MB in GCS; ~13 MB BigQuery storage; ~0.2 GB query bytes billed) | not yet reported (expected $0.00, within free tiers) | — | — | BigQuery job history; check Billing → Reports after 24 h |
 
 | 2026-12-10 | Phase 3 (~30,500 embedding tokens; ~50 flash-lite calls in Step 9; 202-object KNN collection; ~0.5 MB in GCS) | not yet reported (estimated < $0.05; collection $0.01/month by calculator) | — | — | Token counts × list price; check Billing → Reports after 24 h |
+| 2026-12-10 | Phase 4 (local ADK Web UI and `/chat` runs: roughly 20 turns, each 1–4 flash-lite calls plus one query embedding and search; no new resources) | not yet reported (estimated < $0.05) | — | — | Check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -97,6 +98,29 @@ Details in `docs/build-log.md`.
 | Baseline evaluation recorded | 18-case gold set: Recall@5 1.0, groundedness 1.0 (same-model judge), key facts 1.0, malicious 4/4 safe, p50 1.9 s; `evals/results/rag_baseline_877446e7a20d8294.json` |
 
 Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (92 passed).
+
+## Phase 4 — ADK orchestration (complete, local-tested)
+
+Details in `docs/build-log.md`; design in
+`architecture/adr/0002-graph-workflow-deterministic-routing.md`. Installed
+`google-adk` 2.15.1 (graph `Workflow`; Sequential/Parallel/Loop agents are
+deprecated in this version). Owner decision: analytics, lookup and proposal
+use labelled stub tools until Phases 5–6; knowledge uses real retrieval.
+
+| Done criterion (spec §8.4) | Result |
+|---|---|
+| One request per route run locally | ADK Web UI: knowledge, analytics, lookup, proposal, unsupported (2 prompts), clarify; Postman `/chat`: knowledge, unsupported |
+| One compound query run locally | UI: noise/Queens, heat/Bronx with draft, passport partial failure; Postman `/chat`: heat/Bronx with draft (`mock-c0a8800115`, pending human approval) |
+| Observable tool trajectory matches expectation | Every UI run and both Postman model runs matched (for example `retrieve_service_knowledge`, `get_request_counts`, `propose_mock_ticket` for the compound draft); proposal only after both branches succeeded |
+| Timeouts and unknown intent | Unknown, invalid or truncated routes → clarify (UI and unit tests). Timeouts are unit-tested only: 20 s per retrieval or generation call, 30 s API deadline (504), 8-call step budget; none was triggered by real calls |
+| Model cannot invoke forbidden tools | Each specialist holds only its contracted tool (unit tests check declared tools); router has none; no approve, create or submit tool exists; "approve ticket mock-123" routed to unsupported |
+| `/healthz` and `/chat` with test identity | Smoke test and 7/7 Postman requests: identity required, session ownership (404), no stale data on reuse, unknown field 422, docs disabled, local bypass fails startup under Cloud Run variables |
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (148 passed).
+
+Known gaps carried forward: sessions are in memory (durable app-owned state in
+Firestore with Phase 6/7); no verified user identity yet (cloud mode rejects
+all `/chat` calls); stub data in analytics, lookup and proposal.
 
 ## Phase 0 — tools and scaffold
 
@@ -163,6 +187,15 @@ base agent can be inspected ✅.
       answerable from 0.748); use an independent judge or human spot checks for
       groundedness; test an injected chunk that outranks real evidence; grow the gold set
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
+- [ ] Phase 5: replace the `get_request_counts` and `lookup_request` stubs with
+      the validated BigQuery path and the MCP server
+- [ ] Phase 6: replace `propose_mock_ticket` with the action policy service;
+      move session state to the Firestore `sessions` database with
+      optimistic versioning
+- [ ] Phase 7: choose the deployed entry point (`app/main.py` vs scaffold
+      `app/fast_api_app.py`, which enables cloud telemetry and the ADK dev UI)
+- [ ] Phase 8: verified user identity for `/chat` (cloud mode currently rejects all calls)
+- [ ] Phase 9: exercise the real timeout paths and calibrate step and token limits
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth
       because the CI variables/secrets do not exist yet; no GCP resources touched)

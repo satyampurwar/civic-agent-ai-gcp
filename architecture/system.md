@@ -8,7 +8,10 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Cloud Storage immutable snapshot | cloud-tested (Phase 2) |
 | BigQuery raw and curated tables, authorized analytical view | cloud-tested (Phase 2) |
 | Agent Retrieval collection (exact KNN) and Gemini embeddings | cloud-tested (Phase 3, loaded by local scripts, not the worker yet) |
-| Grounded answers with validated citations (`app/services/rag.py`) | cloud-tested as a library (Phase 3); knowledge specialist not built |
+| Grounded answers with validated citations (`app/services/rag.py`) | cloud-tested (Phase 3); used by the knowledge nodes (Phase 4) |
+| ADK graph workflow: router, knowledge, compound branches (`app/agent.py`) | local-tested (Phase 4) against real Gemini and Agent Retrieval |
+| Analytics, lookup and proposal specialists | local-tested with labelled stub tools (Phase 4); real BigQuery, MCP and action service in Phases 5–6 |
+| FastAPI `POST /chat`, `GET /healthz` (`app/main.py`) | local-tested (Phase 4), in-memory sessions, local test identity only |
 | Everything else | planned |
 
 ## Request, data and control planes
@@ -43,6 +46,30 @@ flowchart TD
     M -.-> T
     S -.-> T
     W -.-> T
+```
+
+## Supervisor workflow (Phase 4, as built)
+
+One ADK graph `Workflow` ([ADR 0002](adr/0002-graph-workflow-deterministic-routing.md)).
+Only the router and the two tool-using specialists call the model; routing,
+validation, parallelism and the proposal gate are code.
+
+```mermaid
+flowchart TD
+    S([message]) --> I{intake: length check}
+    I -- ok --> R[router: LLM, structured route]
+    I -- reject / default --> X[reject_input]
+    R --> D{dispatch: validate route in code}
+    D -- knowledge --> K[answer_knowledge: retrieval + validated citations]
+    D -- analytics --> A[analytics_specialist: get_request_counts stub] --> AN[sample-data note]
+    D -- lookup --> L[lookup: stub record]
+    D -- proposal --> P[proposal_specialist: propose_mock_ticket stub] --> PN[nothing-submitted note]
+    D -- compound --> CK[compound_knowledge] & CA[compound_analytics]
+    CK & CA --> J[compound_join] --> M{merge_compound}
+    M -- propose: asked and both succeeded --> P
+    M -- done / default --> CD[compound_done]
+    D -- clarify / default --> C[clarify]
+    D -- unsupported --> U[unsupported]
 ```
 
 ## Key decisions

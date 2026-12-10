@@ -752,6 +752,20 @@ and routed `stop` to `analytics_done`. The explainer did not run, and the
 sent. Either layer alone would have stopped this run: the planner reported
 the range honestly, and the question names "December 2024".
 
+BigQuery Job history (owner, Console, `us-central1`; Type `Query`, Summary
+`request_analytics`), 2026-12-10 IST:
+
+| Created | Job ID | Query | Processed | Billed |
+|---|---|---|---|---|
+| 23:35:06 | `3003a7bc-812a-41c5-ba47-d86860a52e87` | Noise by borough (prompt 1) | 3.88 MiB | 10 MiB |
+| 23:41:08 | `dd1f09fd-232e-4451-a954-c5e12d13a83f` | Heat by borough (prompt 2) | 4.57 MiB | 10 MiB |
+| 23:42:57 | `cc68ef08-81fd-445c-99c4-719b695bf5f8` | Median hours to close by agency (prompt 3) | 3.42 MiB | 10 MiB |
+| 23:44:36 | `5de0da7a-3980-4cab-b524-b2f025d5ff36` | Noise count 2025-01-01 to 2025-01-07 (prompt 4, the defect run) | 3.82 MiB | 10 MiB |
+
+Latest run: four queries, 40 MiB billed in total. Each read 3.4–4.6 MiB, and
+BigQuery bills at least 10 MiB per on-demand query. Prompt 5 and the prompt 4
+re-run sent no job.
+
 Observed, not changed: final node messages show `role: "user"` with author
 `civic_supervisor`. ADK converts a plain-string node message to user-role
 content, and ADK rewrites other authors' events as user-role context for

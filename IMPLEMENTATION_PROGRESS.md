@@ -60,7 +60,7 @@ Created by the owner in the Console; verified read-only by the agent.
 
 | 2026-12-10 | Phase 3 (~30,500 embedding tokens; ~50 flash-lite calls in Step 9; 202-object KNN collection; ~0.5 MB in GCS) | not yet reported (estimated < $0.05; collection $0.01/month by calculator) | — | — | Token counts × list price; check Billing → Reports after 24 h |
 | 2026-12-10 | Phase 4 (local ADK Web UI and `/chat` runs: roughly 20 turns, each 1–4 flash-lite calls plus one query embedding and search; no new resources) | not yet reported (estimated < $0.05) | — | — | Check Billing → Reports after 24 h |
-| 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.6–4.8 MB processed each, about 16.5 MB in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | Bytes processed from ADK events; bytes billed pending the owner's job-history screenshot; check Billing → Reports after 24 h |
+| 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.4–4.6 MiB processed and 10 MiB billed each (minimum), 40 MiB billed in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | BigQuery Job history (owner); check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -207,8 +207,8 @@ base agent can be inspected ✅.
 - [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
 - [x] Phase 5: replace the analytics stub and `get_request_counts` with the
       validated BigQuery path (2026-12-11)
-- [ ] Phase 5: owner to send the BigQuery job-history screenshot (bytes billed
-      for the 4 Step 2 queries)
+- [x] Phase 5: bytes billed for the 4 Step 2 queries recorded from Job history
+      (40 MiB in total)
 - [ ] Phase 5 Step 3: denied-query test as `civic-agent` (temporary Token
       Creator grant, owner approval; remove the same day)
 - [ ] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency

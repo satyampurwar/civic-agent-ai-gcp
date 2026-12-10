@@ -688,7 +688,7 @@ Unit tests: 148 passed (18 new API tests, including identity, startup guards,
 session ownership and reuse without stale data, busy session, invalid input,
 deadline and hidden internal errors).
 
-## Phase 5 — BigQuery analytics and MCP (in progress)
+## Phase 5 — BigQuery analytics and MCP (complete, local-tested)
 
 Installed: `sqlglot` 30.39.0, `google-cloud-bigquery` 3.47.0, `mcp` 2.3.0
 (`uv.lock`).
@@ -773,3 +773,63 @@ later model calls anyway; `/chat` filters by author, not role.
 
 Unit tests: 244 passed (fake BigQuery client for every unit test; service,
 workflow, tool and API tests for the analytics path).
+
+### Step 3: runtime-identity denied query (deferred)
+
+The owner deferred the `civic-agent` denied-query test to Phase 7, to run on
+the deployed Cloud Run identity instead of a temporary Token Creator grant.
+`civic-mcp` was already tested in Phase 2 (view SELECT allowed; base-table
+SELECT and DML denied). No IAM changed.
+
+### Steps 4–5: read-only MCP server and lookup through MCP (§9.2, MCP Inspector and ADK Web, 2026-12-11)
+
+`mcp_server/` (`mcp` 2.3.0 `MCPServer`, stateless Streamable HTTP,
+`json_response`, `127.0.0.1:8081/mcp`; `HOST`/`PORT` for containers) has
+three read-only tools, each one fixed parameterized query:
+`lookup_request` (ID pattern `^\d{8,9}$` in the input schema),
+`get_borough_summary` (borough and category enums, top 10) and
+`get_agency_summary` (2–6 letters). All are annotated read-only and
+non-destructive and return structured results; bad arguments are rejected
+before any query. Queries are dry-run without cache, capped by
+`maximum_bytes_billed`, ≤ 50 rows, 20 s timeout, labels `app=civic-agent`,
+`component=mcp`. The server does not import the agent package. Design and
+MCP vs OpenAPI/A2A in ADR 0003.
+
+The `lookup` workflow node now calls `lookup_request` through
+`app/services/mcp_client.py` (MCP SDK `Client`, fresh connection per call,
+allowlist `{"lookup_request"}`, `list_tools` check before calling); the
+stub and its sample-data note are removed. Found by unit tests: an error
+raised inside the client's `async with` block surfaced as an exception group
+and was misreported as `unavailable`; the check now raises after the block
+closes.
+
+Agent smoke test (local HTTP, no BigQuery): the server listed exactly the
+three tools.
+
+Owner MCP Inspector run (v2.13.0, Streamable HTTP, protocol 2025-11-25,
+real BigQuery):
+
+| Call | Result | Duration |
+|---|---|---|
+| `tools/list` | `lookup_request`, `get_borough_summary`, `get_agency_summary`; all `readOnlyHint: true`, `destructiveHint: false` | — |
+| `lookup_request` `63577994` | `ok`: NYPD, Noise - Residential, BRONX, Closed, created 2025-01-01 00:00:12, closed 2025-01-02 17:05:54, snapshot `877446e7a20d8294`: matches baseline 06 | 5.3 s (first call) |
+| `lookup_request` `000000000` | `not_found` with snapshot and coverage | 2.2 s |
+| `lookup_request` `"123\n"` (twice) | `isError: true`, input pattern mismatch; no query | 65 ms, 53 ms |
+| `get_agency_summary` `NYPD` | 49,223 requests, 49,196 closed, median 3 h: matches baseline 05 | 1.8 s |
+| `get_borough_summary` `BRONX`, `noise` | Total 26,210 (matches baseline 02); top types Noise - Residential 25,828, Commercial 130, Street/Sidewalk 102, Noise 77, Vehicle 61, Helicopter 10, Park 2 | 2.1 s |
+
+Owner ADK Web run: "What's the status of request 63577994?" → trajectory
+`lookup_request`, no model tool call; answer "Request 63577994: Noise -
+Residential in Bronx, handled by NYPD. Created 2025-01-01 00:00:12, closed
+2025-01-02 17:05:54. Status in the data snapshot: Closed (snapshot
+877446e7a20d8294, requests created 2025-01-01 to 2025-01-07; not live
+status)…", with the full MCP result in the `lookup` state.
+
+Not tested locally: auth failures (missing token, wrong audience) need the
+private Cloud Run deployment and move to Phase 7.
+
+Unit tests: 264 passed (MCP server and client in-process over the real MCP
+protocol with a fake BigQuery: tool list and annotations, parameterized
+lookup, not found, bad IDs/boroughs/agencies rejected before any query,
+structured backend errors, over-budget, client allowlist, unlisted tool and
+tool errors; lookup workflow success, not found and backend failure).

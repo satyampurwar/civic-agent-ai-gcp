@@ -15,7 +15,7 @@ credit balance, expiry, account email) belong in gitignored
 | 2 | Public data and BigQuery | **Complete (cloud-tested)** | 2026-12-09 | `4fbbbdf`, `3e25cc2`, `476b8a8` |
 | 3 | RAG and embeddings (Agent Retrieval) | **Complete (cloud-tested)** | 2026-12-10 | `b951b6a`, `d2f095f`, `acb4555`, `e90f56b` |
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
-| 5 | Safe SQL and MCP | **In progress** (Steps 1–2 done: SQL validator and text-to-SQL path, local workflow against real BigQuery) | — | — |
+| 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | Not started | — | — |
 | 7 | Cloud deployment and event ingestion | Not started | — | — |
 | 8 | API edge and frontend | Not started | — | — |
@@ -61,6 +61,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-10 | Phase 3 (~30,500 embedding tokens; ~50 flash-lite calls in Step 9; 202-object KNN collection; ~0.5 MB in GCS) | not yet reported (estimated < $0.05; collection $0.01/month by calculator) | — | — | Token counts × list price; check Billing → Reports after 24 h |
 | 2026-12-10 | Phase 4 (local ADK Web UI and `/chat` runs: roughly 20 turns, each 1–4 flash-lite calls plus one query embedding and search; no new resources) | not yet reported (estimated < $0.05) | — | — | Check Billing → Reports after 24 h |
 | 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.4–4.6 MiB processed and 10 MiB billed each (minimum), 40 MiB billed in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | BigQuery Job history (owner); check Billing → Reports after 24 h |
+| 2026-12-11 | Phase 5 Steps 4–5 (MCP Inspector: 4 BigQuery queries; ADK Web: 1 lookup query plus 1 router call; rejected calls ran no query; no new resources) | not yet reported (expected $0.00: 5 queries at the 10 MiB minimum, about 50 MiB, within the free tier) | — | — | Query count from the Inspector log and ADK event; bytes billed not checked in Job history |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -123,7 +124,7 @@ Known gaps carried forward: sessions are in memory (durable app-owned state in
 Firestore with Phase 6/7); no verified user identity yet (cloud mode rejects
 all `/chat` calls); stub data in analytics, lookup and proposal.
 
-## Phase 5 — safe SQL and MCP (in progress)
+## Phase 5 — safe SQL and MCP (complete, local-tested)
 
 Details in `docs/build-log.md`; raw ADK events in
 `docs/evidence/phase5-step2-adk-events.md`. No GCP resources or IAM were
@@ -135,10 +136,17 @@ changed in Steps 1–2; local runs use the owner's ADC.
 | Analytics answers match baselines | ADK Web (real Gemini and BigQuery): noise by borough and heat by borough match baselines 02 and 04 exactly; median hours to close matches baseline 05 for NYPD, HPD, DOT, DEP (DSNY 30 vs 29, different `APPROX_QUANTILES` bucket counts) |
 | Unsafe or out-of-range requests refused | "Delete all rows" → unsupported, no SQL. "December 2024" first gave a false answer (planner reported the coverage week as the requested range); fixed with a code check of dates named in the question plus prompt changes; re-run returned the coverage message with no query |
 | Runtime identity denied outside the view | `civic-mcp` tested in Phase 2 (view allowed; base table and DML denied). `civic-agent` test deferred to Phase 7 by the owner (run on the deployed Cloud Run identity, no temporary grant) |
-| MCP server with parameterized tools | Pending (Steps 4–5) |
+| Agent calls the actual MCP endpoint | ADK Web: request 63577994 looked up through the local MCP server (`127.0.0.1:8081/mcp`), trajectory `lookup_request`, no model tool call |
+| Lookup matches baseline | Inspector and ADK Web match baseline 06 exactly; missing ID → `not_found`; agency (NYPD) and borough (Bronx noise) summaries match baselines 05 and 02 |
+| No mutation tool | Server lists only 3 read-only tools (annotated read-only, non-destructive), each a fixed parameterized query; agent-side allowlist allows only `lookup_request` |
+| Query guardrails block attack cases | Validator attack tests (Step 1); MCP bad IDs, boroughs, categories and agencies rejected before any query (Inspector `"123\n"` and unit tests); dry-run byte cap and `maximum_bytes_billed` on every query |
+| Auth failures tested | Deferred to Phase 7 (needs the private Cloud Run MCP service: missing token, wrong audience) |
 
-Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (244 passed;
-a fake BigQuery client is used by every unit test).
+Design: `architecture/adr/0003-mcp-readonly-lookup-server.md`.
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (264 passed;
+a fake BigQuery client is used by every unit test, and MCP tests run the real
+server in-process).
 
 ## Phase 0 — tools and scaffold
 
@@ -213,10 +221,12 @@ base agent can be inspected ✅.
       identity (view SELECT allowed; base-table SELECT and DML denied).
       Owner deferred it from Phase 5 Step 3 (2026-12-11) to avoid a
       temporary Token Creator grant; `civic-mcp` was already tested in Phase 2
-- [ ] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency
-      summaries), MCP Inspector check, replace the `lookup_request` stub
-- [ ] Phase 5: decide whether MCP auth-failure tests wait for a private
-      Cloud Run deployment (Phase 7)
+- [x] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency
+      summaries), MCP Inspector check, `lookup_request` stub replaced (2026-12-11)
+- [ ] Phase 7: deploy the MCP server privately as `civic-mcp` (invoker only
+      `civic-agent`); add per-call Google ID-token auth in
+      `app/services/mcp_client.py`; test missing token, wrong audience and
+      tool timeout
 - [ ] Later: validator could also check `created_date` filters in the SQL
       itself (today the date check uses the plan's range and the question text)
 - [ ] Phase 6: replace `propose_mock_ticket` with the action policy service;

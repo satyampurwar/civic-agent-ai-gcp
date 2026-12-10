@@ -10,7 +10,9 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Agent Retrieval collection (exact KNN) and Gemini embeddings | cloud-tested (Phase 3, loaded by local scripts, not the worker yet) |
 | Grounded answers with validated citations (`app/services/rag.py`) | cloud-tested (Phase 3); used by the knowledge nodes (Phase 4) |
 | ADK graph workflow: router, knowledge, compound branches (`app/agent.py`) | local-tested (Phase 4) against real Gemini and Agent Retrieval |
-| Analytics, lookup and proposal specialists | local-tested with labelled stub tools (Phase 4); real BigQuery, MCP and action service in Phases 5–6 |
+| Analytics text-to-SQL (`app/security/sql_validator.py`, `app/services/analytics.py`) | local-tested against real BigQuery (Phase 5) |
+| Read-only MCP server (`mcp_server/`) and lookup through MCP | local-tested against real BigQuery (Phase 5, MCP Inspector and ADK Web) |
+| Proposal specialist | local-tested with a labelled stub tool; action service in Phase 6 |
 | FastAPI `POST /chat`, `GET /healthz` (`app/main.py`) | local-tested (Phase 4), in-memory sessions, local test identity only |
 | Everything else | planned |
 
@@ -48,11 +50,13 @@ flowchart TD
     W -.-> T
 ```
 
-## Supervisor workflow (Phase 4, as built)
+## Supervisor workflow (Phase 5, as built)
 
 One ADK graph `Workflow` ([ADR 0002](adr/0002-graph-workflow-deterministic-routing.md)).
-Only the router and the two tool-using specialists call the model; routing,
-validation, parallelism and the proposal gate are code.
+Only the router, the analytics planner and explainer, and the proposal
+specialist call the model; routing, SQL validation, query execution, MCP
+lookup, parallelism and the proposal gate are code
+([ADR 0003](adr/0003-mcp-readonly-lookup-server.md)).
 
 ```mermaid
 flowchart TD
@@ -61,8 +65,12 @@ flowchart TD
     I -- reject / default --> X[reject_input]
     R --> D{dispatch: validate route in code}
     D -- knowledge --> K[answer_knowledge: retrieval + validated citations]
-    D -- analytics --> A[analytics_specialist: get_request_counts stub] --> AN[sample-data note]
-    D -- lookup --> L[lookup: stub record]
+    D -- analytics --> AP[analytics_planner: LLM, SQL plan JSON]
+    AP --> EX{execute_sql: coverage + validator + dry run + capped query}
+    EX -- ok --> AE[analytics_explainer: LLM summary] --> AA[analytics_answer: rows, SQL, coverage]
+    EX -- retry: fixable rejection, < 3 attempts --> AP
+    EX -- stop / default --> AD[analytics_done]
+    D -- lookup --> L[lookup: MCP lookup_request] --> MS[(MCP server: parameterized query)]
     D -- proposal --> P[proposal_specialist: propose_mock_ticket stub] --> PN[nothing-submitted note]
     D -- compound --> CK[compound_knowledge] & CA[compound_analytics]
     CK & CA --> J[compound_join] --> M{merge_compound}

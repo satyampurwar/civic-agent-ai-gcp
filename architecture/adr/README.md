@@ -7,5 +7,5 @@ Required ADRs (spec §16.1):
 2. Cloud Run vs Agent Runtime
 3. Agent routing vs deterministic orchestration —
    [0002](0002-graph-workflow-deterministic-routing.md), accepted
-4. MCP vs OpenAPI/A2A
+4. MCP vs OpenAPI/A2A — [0003](0003-mcp-readonly-lookup-server.md), accepted
 5. Approval policy and state isolation

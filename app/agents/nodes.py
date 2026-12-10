@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from google.adk import Event
 from pydantic import ValidationError
 
-from app.agents.tools import _clients, get_request_counts, lookup_request, search_hits
+from app.agents.tools import _clients, get_request_counts, search_hits
 from app.schemas.analytics import SqlPlan
 from app.schemas.routing import parse_decision
 
@@ -35,9 +35,8 @@ UNSUPPORTED_MESSAGE = (
     "looking up a request by number, or drafting a mock complaint for review."
 )
 UNAVAILABLE_MESSAGE = f"The knowledge search is unavailable right now. Please try again, or visit {PORTAL}."
-SAMPLE_NOTE = (
-    "Note: this assistant is in development. The figures above are sample data, "
-    "not real 311 statistics."
+LOOKUP_UNAVAILABLE = (
+    f"The request lookup is unavailable right now. Please try again, or visit {PORTAL}."
 )
 ANALYTICS_FAILED = (
     "I could not answer that safely from the request data. Try a simpler "
@@ -159,19 +158,51 @@ async def answer_knowledge(node_input: str):
     )
 
 
-def lookup(node_input: str, ctx):
+async def lookup(node_input: str, ctx):
+    """Historical lookup through the MCP server; the ID was validated in dispatch."""
+    from app.services.mcp_client import McpCallError, call_tool
+
     request_id = (ctx.state.get("route") or {}).get("request_id") or ""
-    record = lookup_request(request_id)
-    if record["status"] != "ok":
-        return Event(message=CLARIFY_MESSAGE)
+    try:
+        result = await asyncio.wait_for(
+            call_tool("lookup_request", {"request_id": request_id}), TOOL_TIMEOUT_S + 5
+        )
+    except (McpCallError, TimeoutError):
+        result = {"status": "error"}
+    status = result.get("status")
+    if status == "not_found":
+        message = (
+            f"I found no request {request_id} in the NYC 311 data snapshot "
+            f"(requests created {result.get('coverage', '')}). Check the number, "
+            f"or visit {PORTAL}."
+        )
+    elif status == "ok":
+        message = _lookup_message(result)
+    else:
+        return Event(
+            message=LOOKUP_UNAVAILABLE,
+            state={"trajectory": ["lookup_request:failed"]},
+        )
     return Event(
-        message=(
-            f"Request {record['request_id']}: {record['complaint_type']} in "
-            f"{record['borough'].title()}, status {record['status_as_of_snapshot']} "
-            f"as of the {record['snapshot_range']} data snapshot (not live status). "
-            f"For current status, visit {PORTAL}.\n\n{SAMPLE_NOTE}"
-        ),
-        state={"trajectory": ["lookup_request"]},
+        message=message,
+        state={"trajectory": ["lookup_request"], "lookup": result},
+    )
+
+
+def _lookup_message(result: dict) -> str:
+    r = result["request"]
+    closed = (
+        f"closed {r['closed_date']}"
+        if r.get("closed_date")
+        else "not closed as of the snapshot"
+    )
+    borough = (r.get("borough") or "an unspecified borough").title()
+    return (
+        f"Request {r['unique_key']}: {r['complaint_type']} in {borough}, handled by "
+        f"{r['agency']}. Created {r['created_date']}, {closed}. Status in the data "
+        f"snapshot: {r['status']} (snapshot {result['snapshot_id']}, requests "
+        f"created {result['coverage']}; not live status). For current status, "
+        f"visit {PORTAL}."
     )
 
 

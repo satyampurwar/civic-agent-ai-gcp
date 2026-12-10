@@ -4,9 +4,10 @@ Each tool takes strictly typed arguments, returns a bounded JSON-safe dict and
 never raises to the model: failures come back as `{"status": "error", ...}`.
 Snapshot, collection and model settings come from server configuration only.
 
-Request counts come from the guarded BigQuery path. Lookup and proposal tools
-are stubs until their backends exist (Phases 5-6); they return clearly
-labelled sample data and never touch real systems.
+Request counts come from the guarded BigQuery path; request lookup goes
+through the MCP server (`app/services/mcp_client.py`). The proposal tool is a
+stub until the action service exists (Phase 6); it returns clearly labelled
+sample data and never touches real systems.
 """
 
 from __future__ import annotations
@@ -15,13 +16,12 @@ import hashlib
 import os
 from functools import cache
 
-from app.schemas.routing import REQUEST_ID, Borough
+from app.schemas.routing import Borough
 
 MAX_QUESTION_CHARS = 500
 MAX_EVIDENCE_CHARS = 1500
 MAX_FIELD_CHARS = 200
 TOP_K = 5
-SNAPSHOT_RANGE = "2025-01-01 to 2025-01-07"
 
 
 @cache
@@ -138,25 +138,6 @@ def get_request_counts(complaint_type: str, borough: Borough | None = None) -> d
         "date_range": config.coverage,
         "snapshot_id": result["snapshot_id"],
         "sql": result["sql"],
-    }
-
-
-def lookup_request(request_id: str) -> dict:
-    """Look up one NYC 311 request by its number (SAMPLE DATA STUB).
-
-    Returns only non-personal fields as of the snapshot date, never live status.
-    """
-    if not REQUEST_ID.fullmatch(request_id):
-        return {"status": "error", "message": "invalid request id"}
-    return {
-        "status": "ok",
-        "sample_data": True,
-        "request_id": request_id,
-        "complaint_type": "Noise - Residential",
-        "borough": "BROOKLYN",
-        "status_as_of_snapshot": "Closed",
-        "snapshot_range": SNAPSHOT_RANGE,
-        "note": "Placeholder record. Real lookup via the MCP server arrives in Phase 5.",
     }
 
 

@@ -122,8 +122,6 @@ def test_request_counts_backend_failure_is_returned(fake_bigquery):
 
 
 def test_stub_tools_are_labelled_and_bounded():
-    assert tools.lookup_request("123")["status"] == "error"
-    assert tools.lookup_request("63577994")["sample_data"] is True
     proposal = tools.propose_mock_ticket("pothole", "5th Ave", "Deep hole")
     assert proposal["status"] == "pending_human_approval"
     assert tools.propose_mock_ticket("pothole", "", "x")["status"] == "error"

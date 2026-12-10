@@ -3,6 +3,7 @@
 import asyncio
 
 import pytest
+from conftest import BASELINE_REQUEST
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -188,12 +189,40 @@ def test_proposal_route_never_gets_approve_or_create(monkeypatch):
     assert texts[-1] == nodes.PROPOSAL_NOTE
 
 
-def test_lookup_route_is_deterministic(monkeypatch):
+def test_lookup_calls_mcp_server_without_model_tools(monkeypatch, fake_bigquery):
+    fake_bigquery.rows = [BASELINE_REQUEST]
     model = ScriptedModel({"route": "lookup", "request_id": "63577994"})
     texts, calls, state = run(monkeypatch, "Status of request 63577994?", model)
-    assert "Request 63577994" in texts[-1] and "not live status" in texts[-1]
+    assert texts[-1].startswith(
+        "Request 63577994: Noise - Residential in Bronx, handled by NYPD. "
+        "Created 2025-01-01 00:00:12, closed 2025-01-02 17:05:54. "
+        "Status in the data snapshot: Closed (snapshot snap-test"
+    )
+    assert "not live status" in texts[-1]
     assert state["trajectory"] == ["lookup_request"]
     assert calls == []
+    sql, job_config, _ = fake_bigquery.calls[-1]
+    assert "@request_id" in sql and "63577994" not in sql
+    assert job_config.labels == {"app": "civic-agent", "component": "mcp"}
+
+
+def test_lookup_not_found(monkeypatch, fake_bigquery):
+    fake_bigquery.rows = []
+    model = ScriptedModel({"route": "lookup", "request_id": "12345678"})
+    texts, _, state = run(monkeypatch, "Status of request 12345678?", model)
+    assert texts[-1].startswith("I found no request 12345678 in the NYC 311 data")
+    assert "2025-01-01 to 2025-01-07" in texts[-1]
+    assert state["trajectory"] == ["lookup_request"]
+
+
+def test_lookup_backend_failure_gives_fixed_reply(monkeypatch, fake_bigquery):
+    from google.api_core.exceptions import Forbidden
+
+    fake_bigquery.error = Forbidden("denied")
+    model = ScriptedModel({"route": "lookup", "request_id": "63577994"})
+    texts, _, state = run(monkeypatch, "Status of request 63577994?", model)
+    assert texts[-1] == nodes.LOOKUP_UNAVAILABLE
+    assert state["trajectory"] == ["lookup_request:failed"]
 
 
 @pytest.mark.parametrize(

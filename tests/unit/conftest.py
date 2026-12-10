@@ -82,6 +82,44 @@ def fake_bigquery(monkeypatch, analytics_config):
     return client
 
 
+BASELINE_REQUEST = {
+    "unique_key": "63577994",
+    "created_date": "2025-01-01 00:00:12",
+    "closed_date": "2025-01-02 17:05:54",
+    "agency": "NYPD",
+    "complaint_type": "Noise - Residential",
+    "borough": "BRONX",
+    "status": "Closed",
+    "snapshot_id": "877446e7a20d8294",
+}
+
+
+@pytest.fixture(autouse=True)
+def mcp_in_process(monkeypatch, fake_bigquery, analytics_config):
+    """MCP calls go to the real server in-process, backed by the fake BigQuery."""
+    from app.services import mcp_client
+    from mcp_server import bigquery as mcp_bigquery
+    from mcp_server import server
+
+    config = mcp_bigquery.Config(
+        project_id=analytics_config.project_id,
+        location=analytics_config.location,
+        snapshot_id=analytics_config.snapshot_id,
+        coverage_start=analytics_config.coverage_start,
+        coverage_end=analytics_config.coverage_end,
+        max_bytes=analytics_config.max_bytes,
+    )
+    monkeypatch.setattr(mcp_bigquery, "load_config", lambda: config)
+    monkeypatch.setattr(mcp_bigquery, "client", lambda: fake_bigquery)
+    real_call = mcp_client.call_tool
+
+    async def call_in_process(name, arguments, server_override=None):
+        return await real_call(name, arguments, server=server_override or server.mcp)
+
+    monkeypatch.setattr(mcp_client, "call_tool", call_in_process)
+    return server.mcp
+
+
 @pytest.fixture
 def knowledge_backend(monkeypatch):
     """Replace retrieval and answer generation; returns the questions searched."""

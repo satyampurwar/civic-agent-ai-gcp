@@ -1,0 +1,23 @@
+{
+  "display_name": "civic-knowledge-v1",
+  "description": "NYC 311 service article chunks with gemini-embedding-2 768-dim vectors (exact KNN, no index)",
+  "data_schema": {
+    "type": "object",
+    "properties": {
+      "chunk_id": {"type": "string"},
+      "doc_id": {"type": "string"},
+      "source_url": {"type": "string"},
+      "title": {"type": "string"},
+      "chunk_text": {"type": "string"},
+      "chunk_number": {"type": "integer"},
+      "snapshot_id": {"type": "string"},
+      "retrieved_at": {"type": "string"},
+      "embedding_model": {"type": "string"},
+      "embedding_dim": {"type": "integer"},
+      "content_hash": {"type": "string"}
+    }
+  },
+  "vector_schema": {
+    "embedding": {"dense_vector": {"dimensions": 768}}
+  }
+}

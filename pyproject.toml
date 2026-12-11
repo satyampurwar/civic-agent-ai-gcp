@@ -32,6 +32,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "pydantic>=2.14.4",
     "httpx>=0.29.0",
+    "pyjwt>=2.15.1",
 ]
 requires-python = ">=3.11,<3.14"
 
@@ -74,7 +75,7 @@ select = [
 ignore = ["E501", "C901", "B006"] # ignore line too long, too complex
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "frontend"]
+known-first-party = ["app", "frontend", "approvals"]
 
 [tool.ty]
 # ty is Astral's Rust-based type checker (same team as ruff/uv)
@@ -112,6 +113,6 @@ pythonpath = "."
 asyncio_default_fixture_loop_scope = "session"
 
 [tool.hatch.build.targets.wheel]
-packages = ["app","frontend"]
+packages = ["app","frontend","approvals"]
 
 

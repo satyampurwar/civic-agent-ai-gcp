@@ -14,3 +14,4 @@ they will do and require explicit confirmation.
 | `create_collection.py` | 3 | cloud-tested | Create `civic-knowledge-v1` from `infrastructure/vector/collection.json`; dry run unless `--apply`; never re-creates |
 | `verify_retrieval.py` | 3 | cloud-tested | Search, snapshot isolation and identity checks (creates and deletes one test object) |
 | `eval_rag.py` | 3 | cloud-tested | RAG baseline over `evals/fixtures/rag_gold.jsonl` (~50 Gemini calls) |
+| `verify_firestore_isolation.py` | 6 | cloud-tested | Database-scoped Firestore IAM matrix under each service account (needs temporary Token Creator; writes and deletes one probe document per allowed database) |

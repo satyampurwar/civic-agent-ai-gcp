@@ -16,7 +16,7 @@ credit balance, expiry, account email) belong in gitignored
 | 3 | RAG and embeddings (Agent Retrieval) | **Complete (cloud-tested)** | 2026-12-10 | `b951b6a`, `d2f095f`, `acb4555`, `e90f56b` |
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
-| 6 | Firestore, auth and approvals | Not started | — | — |
+| 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | Not started | — | — |
 | 8 | API edge and frontend | Not started | — | — |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
@@ -48,6 +48,10 @@ Created by the owner in the Console; verified read-only by the agent.
 | Token Creator for owner on `civic-ingest`, `civic-agent` | Temporary SA IAM bindings | — | 2026-12-10 | 3 | Removed after Step 8 (verified: no SA-level bindings) | 2026-12-10 |
 | `civicRetrievalReader` (4 permissions) | Custom IAM role | — | 2026-12-10 | 3 | Active | — |
 | civic-agent civicRetrievalReader; civic-ingest vectorsearch.dataObjectWriter | Project IAM bindings | — | 2026-12-10 | 3 | Active | — |
+| `actions`, `sessions`, `ingestion` (Native, Standard, delete protection off) | Firestore named databases | us-central1 | 2026-12-11 | 6 | Active | — |
+| datastore.user with database conditions: civic-action → actions, civic-agent → sessions, civic-ingest → ingestion | Project IAM bindings (conditional) | — | 2026-12-11 | 6 | Active | — |
+| Token Creator for owner on `civic-agent`, `civic-action`, `civic-ingest`, `civic-mcp` | Temporary SA IAM bindings | — | 2026-12-11 | 6 | Removed after isolation check (verified: no SA-level bindings) | 2026-12-11 |
+| Synthetic smoke-test documents: proposal `0492152d…`, ticket `tkt-cc22df7e202697e31fb2`, 2 audit events, 1 idempotency key (actions); session `30e3999d…` with 1 event (sessions) | Firestore documents | us-central1 | 2026-12-11 | 6 | Kept as evidence | — |
 
 ## Actual costs
 
@@ -62,6 +66,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-10 | Phase 4 (local ADK Web UI and `/chat` runs: roughly 20 turns, each 1–4 flash-lite calls plus one query embedding and search; no new resources) | not yet reported (estimated < $0.05) | — | — | Check Billing → Reports after 24 h |
 | 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.4–4.6 MiB processed and 10 MiB billed each (minimum), 40 MiB billed in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | BigQuery Job history (owner); check Billing → Reports after 24 h |
 | 2026-12-11 | Phase 5 Steps 4–5 (MCP Inspector: 4 BigQuery queries; ADK Web: 1 lookup query plus 1 router call; rejected calls ran no query; no new resources) | not yet reported (expected $0.00: 5 queries at the 10 MiB minimum, about 50 MiB, within the free tier) | — | — | Query count from the Inspector log and ADK event; bytes billed not checked in Job history |
+| 2026-12-11 | Phase 6 (3 Firestore named databases, no free tier; isolation check: 3 probe write/read/delete sets plus 9 denied calls; smoke test: a few dozen reads and writes; no model calls) | not yet reported (expected < $0.01 at $0.09 per 100k writes, $0.03 per 100k reads) | — | — | Operation count from the scripts; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -148,6 +153,28 @@ Local checks: `ruff check`, `ruff format`, `pytest tests/unit` (264 passed;
 a fake BigQuery client is used by every unit test, and MCP tests run the real
 server in-process).
 
+## Phase 6 — Firestore, auth and approvals (complete)
+
+Details in `docs/build-log.md`; design in
+`architecture/adr/0004-approval-policy-and-state-isolation.md`. Identity is
+a clearly labelled local-only milestone (separate machine and human HS256
+signing keys; cloud mode rejects every call). Local tools added: Homebrew
+`openjdk` 27.0.1.1 and the gcloud `cloud-firestore-emulator` component.
+
+| Done criterion (spec §10) | Result |
+|---|---|
+| Authenticated demo or labelled local-only milestone | Local-only milestone: allowlisted machine caller for proposals, allowlisted human approver for decisions, kinds not interchangeable; `APP_ENV=local` refuses Cloud Run |
+| No ticket before approval | Emulator tests and real `actions` database (0 tickets while pending; 1 after approval) |
+| Self-approval, anonymous, machine-only | 403 `self_approval`; 401; 403 `human_required` (emulator and real database) |
+| Wrong hash or version; expired | 409 `payload_mismatch` / `version_conflict`; 410 `expired` with state `EXPIRED` |
+| Concurrent approvals | Two concurrent approvals: exactly one ticket (emulator; 12/12 race trials after the jittered-retry fix); six contended approvals never duplicate |
+| Replay and restart | Replay returns the same ticket (emulator and real database); restart between proposal and approval works |
+| Workload isolation | Real databases under each identity: civic-agent → sessions only, civic-action → actions only, civic-ingest → ingestion only, civic-mcp → none |
+| Sessions durable | Firestore session service: survives restart, owner-scoped, stale writes rejected (emulator); real `sessions` database as civic-agent |
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit tests/emulator`
+(330 passed: 296 unit, 34 emulator).
+
 ## Phase 0 — tools and scaffold
 
 **Scope:** local repository only; no cloud calls (scaffold generated with
@@ -229,9 +256,17 @@ base agent can be inspected ✅.
       tool timeout
 - [ ] Later: validator could also check `created_date` filters in the SQL
       itself (today the date check uses the plan's range and the question text)
-- [ ] Phase 6: replace `propose_mock_ticket` with the action policy service;
+- [x] Phase 6: replace `propose_mock_ticket` with the action policy service;
       move session state to the Firestore `sessions` database with
-      optimistic versioning
+      optimistic versioning (2026-12-11)
+- [ ] Phase 7: deploy `civic-action-service` as `civic-action`; machine auth
+      with Google ID tokens (agent → action service); include `approvals/`
+      in the agent image (shared token code); check audit lines in Cloud Logging
+- [ ] Phase 7: run the deployed agent with `SESSION_BACKEND=firestore`
+- [ ] Phase 8: Identity Platform human tokens for approvers and requesters
+      (replace the local HS256 milestone)
+- [ ] Optional: Firestore TTL policies on `expire_at` (`sessions`, `events`,
+      `idempotency_keys`)
 - [ ] Phase 7: choose the deployed entry point (`app/main.py` vs scaffold
       `app/fast_api_app.py`, which enables cloud telemetry and the ADK dev UI)
 - [ ] Phase 8: verified user identity for `/chat` (cloud mode currently rejects all calls)

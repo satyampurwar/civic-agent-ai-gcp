@@ -12,8 +12,9 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | ADK graph workflow: router, knowledge, compound branches (`app/agent.py`) | local-tested (Phase 4) against real Gemini and Agent Retrieval |
 | Analytics text-to-SQL (`app/security/sql_validator.py`, `app/services/analytics.py`) | local-tested against real BigQuery (Phase 5) |
 | Read-only MCP server (`mcp_server/`) and lookup through MCP | local-tested against real BigQuery (Phase 5, MCP Inspector and ADK Web) |
-| Proposal specialist | local-tested with a labelled stub tool; action service in Phase 6 |
-| FastAPI `POST /chat`, `GET /healthz` (`app/main.py`) | local-tested (Phase 4), in-memory sessions, local test identity only |
+| Proposal specialist → action policy service (`approvals/`) | local-tested (Phase 6, emulator) and run against the real `actions` database as `civic-action`; local-only identity milestone |
+| Firestore named databases `sessions`, `actions`, `ingestion` with database-scoped IAM | cloud-tested (Phase 6 isolation check under each identity) |
+| FastAPI `POST /chat`, `GET /healthz` (`app/main.py`) | local-tested (Phase 4); sessions in memory or Firestore (`SESSION_BACKEND`, Phase 6); local test identity only |
 | Everything else | planned |
 
 ## Request, data and control planes
@@ -50,7 +51,7 @@ flowchart TD
     W -.-> T
 ```
 
-## Supervisor workflow (Phase 5, as built)
+## Supervisor workflow (Phase 6, as built)
 
 One ADK graph `Workflow` ([ADR 0002](adr/0002-graph-workflow-deterministic-routing.md)).
 Only the router, the analytics planner and explainer, and the proposal
@@ -71,13 +72,37 @@ flowchart TD
     EX -- retry: fixable rejection, < 3 attempts --> AP
     EX -- stop / default --> AD[analytics_done]
     D -- lookup --> L[lookup: MCP lookup_request] --> MS[(MCP server: parameterized query)]
-    D -- proposal --> P[proposal_specialist: propose_mock_ticket stub] --> PN[nothing-submitted note]
+    D -- proposal --> P[proposal_specialist: propose_mock_ticket] --> PN[nothing-submitted note]
+    P -. machine token .-> AS[(action service: pending proposal only)]
     D -- compound --> CK[compound_knowledge] & CA[compound_analytics]
     CK & CA --> J[compound_join] --> M{merge_compound}
     M -- propose: asked and both succeeded --> P
     M -- done / default --> CD[compound_done]
     D -- clarify / default --> C[clarify]
     D -- unsupported --> U[unsupported]
+```
+
+## Proposal and approval (Phase 6, as built)
+
+[ADR 0004](adr/0004-approval-policy-and-state-isolation.md). Each workload
+identity can reach only its own Firestore database.
+
+```mermaid
+sequenceDiagram
+    participant U as Chat user
+    participant A as Agent (civic-agent)
+    participant S as Action service (civic-action)
+    participant F as Firestore actions DB
+    participant H as Human approver
+    U->>A: "report noise on Main St"
+    A->>S: POST /proposals (machine token, requester = chat subject)
+    S->>F: transaction: proposal PENDING_APPROVAL v1 + idempotency key + audit
+    S-->>A: proposal ID, payload hash, expiry
+    A-->>U: pending human approval, nothing submitted
+    H->>S: POST /approvals/{id} (human token, expected version + hash)
+    S->>F: transaction: check approver, not requester, version, hash, expiry
+    S->>F: create ticket tkt-hash(id), proposal EXECUTED v2, audit event
+    S-->>H: EXECUTED + ticket ID (replays return the same ticket)
 ```
 
 ## Key decisions

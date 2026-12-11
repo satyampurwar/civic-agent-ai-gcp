@@ -833,3 +833,122 @@ protocol with a fake BigQuery: tool list and annotations, parameterized
 lookup, not found, bad IDs/boroughs/agencies rejected before any query,
 structured backend errors, over-budget, client allowlist, unlisted tool and
 tool errors; lookup workflow success, not found and backend failure).
+
+## Phase 6 — Firestore, auth and approvals (complete, local-only identity)
+
+Design in `architecture/adr/0004-approval-policy-and-state-isolation.md`.
+Owner decisions (2026-12-11): all three named databases; local-only identity
+milestone now, Identity Platform with the frontend; Firestore emulator for
+transaction tests; chat sessions moved to Firestore in this phase.
+
+### Step 1: local tools (2026-12-11)
+
+Firestore emulator component installed (`gcloud components install
+cloud-firestore-emulator`, SDK 595.0.0). Homebrew `openjdk@21` was installed
+first, but the emulator refused it ("requires a Java 25+ JRE"); with owner
+approval it was replaced by Homebrew `openjdk` 27.0.1.1 (keg-only, used via
+`PATH=/opt/homebrew/opt/openjdk/bin:$PATH`). `tests/emulator/conftest.py`
+starts the emulator on a free port when `FIRESTORE_EMULATOR_HOST` is unset
+and gives every test its own `demo-*` project.
+
+### Step 2: action policy service (local, emulator)
+
+`approvals/` (FastAPI, port 8082): `POST /proposals` (allowlisted machine
+token), `GET /proposals/{id}` (requester or approver, otherwise 404),
+`POST /approvals/{id}` (allowlisted human approver, not the requester,
+expected version and payload hash), `GET /healthz`. Collections in the
+`actions` database: `action_proposals`, `service_tickets`, `audit_events`,
+`idempotency_keys`. Local identities are HS256 JWTs with separate machine
+and human signing keys (`approvals/auth.py`); `APP_ENV=cloud` rejects every
+call.
+
+Found by the emulator tests: six simultaneous approvals exhausted the SDK's
+5 commit attempts. A two-way race script then showed the emulator aborting
+both colliding transactions after about 2 s and both retrying in lockstep;
+in one of six trials both callers failed (no ticket, no duplicate). Fix:
+jittered retry rounds around the SDK transaction (3 attempts × 4 rounds),
+exhaustion mapped to 409 `concurrent_update`. After the fix, 12 of 12 two-way
+trials gave one fresh approval, one replay and exactly one ticket.
+
+Emulator tests for every spec §10.3 case: pending proposal has no ticket;
+requester cannot self-approve; anonymous 401, machine-only 403, non-approver
+403; wrong hash or version 409; expired 410 (state `EXPIRED`, audit event);
+reject creates no ticket and replays; approve creates one deterministic
+ticket and replays return it; two concurrent approvals give exactly one
+ticket; six contended approvals never duplicate; restart between proposal
+and approval works; reads are scoped; payload schema is strict.
+
+### Step 3: proposal tool calls the service (local)
+
+`propose_mock_ticket` (now async, `app/services/action_client.py`) posts to
+`ACTION_SERVICE_URL` with a machine token. The requester is
+`tool_context.user_id` (the authenticated chat subject); the idempotency key
+is a hash of session and invocation IDs. Errors come back as data
+(`action_auth_unavailable` outside `APP_ENV=local`). An emulator test runs
+the real tool against the real service: pending proposal, no ticket,
+requester approval refused, approver approval creates exactly one ticket.
+
+### Step 4: chat sessions in Firestore (local, emulator)
+
+`app/services/firestore_sessions.py` implements ADK's `BaseSessionService`
+on the `sessions` database (selected with `SESSION_BACKEND=firestore`).
+Emulator tests: events and state survive a new client; temp state is not
+stored; other users and apps see nothing; a stale writer gets
+`StaleSessionError` and writes nothing (API maps it to 409
+`session_busy`); list, recent-events filter and delete; shared state scopes
+rejected; `/chat` continues a session after an app restart, and another user
+gets 404.
+
+### Step 5: databases and database-scoped IAM (owner, Console, 2026-12-11)
+
+Owner created `actions`, `sessions`, `ingestion` (Firestore Native, Standard,
+us-central1, delete protection off) and three conditional
+`roles/datastore.user` bindings. Agent read-only check:
+
+| Member | Condition expression |
+|---|---|
+| `civic-action` | `resource.name == "projects/<PROJECT_ID>/databases/actions"` |
+| `civic-agent` | `resource.name == "projects/<PROJECT_ID>/databases/sessions"` |
+| `civic-ingest` | `resource.name == "projects/<PROJECT_ID>/databases/ingestion"` |
+
+No other Datastore, Editor or Owner binding on any service account.
+
+### Step 6: isolation and real-database smoke test (CLI, 2026-12-11)
+
+With temporary Token Creator for the owner on `civic-agent`, `civic-action`,
+`civic-ingest` and `civic-mcp`, `scripts/verify_firestore_isolation.py`
+wrote, read and deleted one probe document per database under each identity:
+
+| Identity | sessions | actions | ingestion | Result |
+|---|---|---|---|---|
+| civic-agent | allowed | denied | denied | ok |
+| civic-action | denied | allowed | denied | ok |
+| civic-ingest | denied | denied | allowed | ok |
+| civic-mcp | denied | denied | denied | ok |
+
+Smoke test with the service running locally against the real `actions`
+database as `civic-action` (in-memory throwaway signing keys, synthetic
+payload):
+
+| Step | Result |
+|---|---|
+| Machine creates proposal | 201 `PENDING_APPROVAL`, version 1, `0492152d7dd1458ba8cf986bfc23fcbd` |
+| Tickets before approval | 0 |
+| Machine token approves | 403 `human_required` |
+| Requester approves | 403 `not_approver` |
+| Approver approves | 200 `EXECUTED`, version 2, ticket `tkt-cc22df7e202697e31fb2` |
+| Replay | 200, same ticket, `replayed: true` |
+| Tickets after | 1 |
+| Audit events | `proposal_created`, `proposal_approved` |
+
+Session store as `civic-agent` on `sessions`: session
+`30e3999db3884ebf98f75a125f8ff28c` with one event and its state read back by
+a new client; another user got nothing; the same identity on `actions` got
+PermissionDenied. The owner removed all four Token Creator grants; agent
+check found no service-account-level bindings on any of the five accounts.
+
+Not done: Cloud Logging check of audit events (the service ran locally;
+structured audit lines go to stdout until it is deployed in Phase 7);
+optional TTL policies on `expire_at`.
+
+Tests: 330 passed (296 unit, 34 emulator).

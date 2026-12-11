@@ -174,7 +174,7 @@ def test_analytics_over_budget_is_not_executed(monkeypatch, fake_bigquery):
     assert len(fake_bigquery.calls) == 1
 
 
-def test_proposal_route_never_gets_approve_or_create(monkeypatch):
+def test_proposal_route_never_gets_approve_or_create(monkeypatch, fake_action_service):
     args = {
         "complaint_type": "pothole",
         "location": "5th Ave and E 20th St",
@@ -187,6 +187,12 @@ def test_proposal_route_never_gets_approve_or_create(monkeypatch):
     assert calls == ["propose_mock_ticket"]
     assert model.declared_tools["specialist"] == ["propose_mock_ticket"]
     assert texts[-1] == nodes.PROPOSAL_NOTE
+    [sent] = fake_action_service.requests
+    assert sent["requester_subject"] == "u"
+    assert (
+        sent["payload"]["issue_summary"]
+        == "pothole at 5th Ave and E 20th St: Deep hole"
+    )
 
 
 def test_lookup_calls_mcp_server_without_model_tools(monkeypatch, fake_bigquery):

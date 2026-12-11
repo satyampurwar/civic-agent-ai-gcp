@@ -87,15 +87,16 @@ def test_knowledge_answer_has_citations_and_no_router_output(
     assert body["proposal_id"] is None
 
 
-def test_proposal_returns_id_status_and_note(client, monkeypatch):
+def test_proposal_returns_id_status_and_note(client, monkeypatch, fake_action_service):
     args = {"complaint_type": "pothole", "location": "5th Ave", "details": "Deep"}
     install(
         monkeypatch,
         ScriptedModel({"route": "proposal"}, tool_call=("propose_mock_ticket", args)),
     )
     body = chat(client, "Report a pothole on 5th Ave").json()
-    assert body["proposal_id"].startswith("mock-")
+    assert body["proposal_id"] == "a" * 32
     assert body["status"] == "pending_human_approval"
+    assert fake_action_service.requests[0]["requester_subject"] == "local-test-user-a"
     assert body["trajectory"] == ["propose_mock_ticket"]
     assert body["answer"].endswith(nodes.PROPOSAL_NOTE)
     assert body["citations"] == []

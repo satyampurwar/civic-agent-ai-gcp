@@ -1,5 +1,7 @@
+import json
 import os
 
+import httpx
 import pytest
 
 # Importing `app` builds the root agent, which reads its model from the
@@ -118,6 +120,50 @@ def mcp_in_process(monkeypatch, fake_bigquery, analytics_config):
 
     monkeypatch.setattr(mcp_client, "call_tool", call_in_process)
     return server.mcp
+
+
+class FakeActionService:
+    """Records POST /proposals calls and answers like the real service."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.status = 201
+        self.error: str | None = None
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.requests.append(
+            {"authorization": request.headers.get("Authorization"), **body}
+        )
+        if self.error:
+            return httpx.Response(
+                self.status, json={"error": self.error, "trace_id": "t"}
+            )
+        return httpx.Response(
+            self.status,
+            json={
+                "proposal_id": "a" * 32,
+                "state": "PENDING_APPROVAL",
+                "version": 1,
+                "payload": body["payload"],
+                "payload_hash": "b" * 64,
+                "requester_subject": body["requester_subject"],
+                "expires_at": "2026-12-10T12:15:00+00:00",
+                "ticket_id": None,
+                "trace_id": "t",
+            },
+        )
+
+
+@pytest.fixture(autouse=True)
+def fake_action_service(monkeypatch):
+    from app.services import action_client
+
+    fake = FakeActionService()
+    monkeypatch.setenv("ACTION_SERVICE_URL", "http://action.test")
+    monkeypatch.setattr(action_client, "_machine_token", lambda: "machine-test-token")
+    monkeypatch.setattr(action_client, "TRANSPORT", httpx.MockTransport(fake.handler))
+    return fake
 
 
 @pytest.fixture

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from google.cloud import firestore
@@ -362,6 +365,33 @@ def test_read_proposal_is_scoped(client):
         client.get("/proposals/" + "0" * 32, headers=human(APPROVER)).status_code == 404
     )
     assert client.get("/proposals/bad-id", headers=human(APPROVER)).status_code == 404
+
+
+def test_agent_tool_proposes_and_only_a_human_executes(client, db, monkeypatch):
+    from app.agents import tools
+    from app.services import action_client
+
+    monkeypatch.setenv("ACTION_SERVICE_URL", "http://action.test")
+    monkeypatch.setattr(action_client, "TRANSPORT", httpx.ASGITransport(app=app))
+    context = SimpleNamespace(
+        user_id=REQUESTER, invocation_id="inv-1", session=SimpleNamespace(id="s-1")
+    )
+
+    result = asyncio.run(
+        tools.propose_mock_ticket("noise", "Main St", "Loud music", context)
+    )
+    assert result["status"] == "pending_human_approval"
+    assert tickets(db) == []
+    proposal = client.get(
+        f"/proposals/{result['proposal_id']}", headers=human(REQUESTER)
+    ).json()
+    assert proposal["requester_subject"] == REQUESTER
+    assert proposal["payload"]["issue_summary"] == "noise at Main St: Loud music"
+
+    assert approve(client, proposal, approver=REQUESTER).status_code == 403
+    response = approve(client, proposal)
+    assert response.json()["state"] == "EXECUTED"
+    assert len(tickets(db)) == 1
 
 
 def test_errors_carry_trace_id_without_details(client):

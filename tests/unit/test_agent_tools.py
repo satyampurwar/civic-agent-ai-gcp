@@ -1,7 +1,14 @@
+import asyncio
+from types import SimpleNamespace
+
 import pytest
 
 from app.agents import tools
+from app.services import action_client
 from app.services.retrieval import Hit, RetrievalConfig, RetrievalError
+from approvals.auth import AuthError
+
+REAL_MACHINE_TOKEN = action_client._machine_token
 
 CONFIG = RetrievalConfig(
     project="p",
@@ -121,7 +128,99 @@ def test_request_counts_backend_failure_is_returned(fake_bigquery):
     }
 
 
-def test_stub_tools_are_labelled_and_bounded():
-    proposal = tools.propose_mock_ticket("pothole", "5th Ave", "Deep hole")
-    assert proposal["status"] == "pending_human_approval"
-    assert tools.propose_mock_ticket("pothole", "", "x")["status"] == "error"
+class FakeToolContext:
+    def __init__(self, user_id="local-test-user-a", invocation_id="inv-1"):
+        self.user_id = user_id
+        self.invocation_id = invocation_id
+        self.session = SimpleNamespace(id="session-1")
+
+
+def propose(*args, context=None):
+    return asyncio.run(tools.propose_mock_ticket(*args, context or FakeToolContext()))
+
+
+def test_proposal_goes_to_action_service_as_machine(fake_action_service):
+    result = propose("pothole", "5th Ave", "Deep hole")
+    assert result == {
+        "status": "pending_human_approval",
+        "proposal_id": "a" * 32,
+        "expires_at": "2026-12-10T12:15:00+00:00",
+        "is_mock": True,
+        "note": "Nothing was submitted. A separate human approver must approve it.",
+    }
+    [sent] = fake_action_service.requests
+    assert sent["authorization"] == "Bearer machine-test-token"
+    assert sent["requester_subject"] == "local-test-user-a"
+    assert sent["payload"] == {
+        "action": "create_mock_ticket",
+        "is_mock": True,
+        "issue_summary": "pothole at 5th Ave: Deep hole",
+    }
+    assert len(sent["idempotency_key"]) == 32
+
+
+def test_idempotency_key_is_scoped_to_the_turn(fake_action_service):
+    propose("pothole", "5th Ave", "Deep hole")
+    propose("pothole", "5th Ave", "Deep hole")
+    propose(
+        "pothole",
+        "5th Ave",
+        "Deep hole",
+        context=FakeToolContext(invocation_id="inv-2"),
+    )
+    keys = [r["idempotency_key"] for r in fake_action_service.requests]
+    assert keys[0] == keys[1] != keys[2]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("pothole", "", "x"),
+        ("x" * 201, "5th Ave", "y"),
+        ("a" * 200, "b" * 200, "c" * 200),
+    ],
+)
+def test_bad_proposal_fields_never_call_the_service(fake_action_service, args):
+    assert propose(*args)["status"] == "error"
+    assert fake_action_service.requests == []
+
+
+def test_action_service_errors_are_returned_not_raised(fake_action_service):
+    fake_action_service.status = 403
+    fake_action_service.error = "caller_not_allowed"
+    assert propose("pothole", "5th Ave", "Deep") == {
+        "status": "error",
+        "message": "caller_not_allowed",
+    }
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"APP_ENV": "cloud", "LOCAL_MACHINE_TOKEN_SECRET": "m" * 40},
+        {"APP_ENV": "local", "LOCAL_MACHINE_TOKEN_SECRET": ""},
+    ],
+)
+def test_missing_machine_credential_fails_closed(monkeypatch, fake_action_service, env):
+    monkeypatch.setattr(action_client, "_machine_token", REAL_MACHINE_TOKEN)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert propose("pothole", "5th Ave", "Deep")["message"] == "action_auth_unavailable"
+    assert fake_action_service.requests == []
+
+
+def test_local_machine_token_is_verifiable_only_as_machine(monkeypatch):
+    from approvals.auth import load_auth_config, verify_human, verify_machine
+
+    env = {
+        "APP_ENV": "local",
+        "LOCAL_MACHINE_TOKEN_SECRET": "m" * 40,
+        "LOCAL_HUMAN_TOKEN_SECRET": "h" * 40,
+        "ACTION_MACHINE_SUBJECTS": "local-test-agent",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    header = f"Bearer {REAL_MACHINE_TOKEN()}"
+    assert verify_machine(load_auth_config(env), header).subject == "local-test-agent"
+    with pytest.raises(AuthError, match="human_required"):
+        verify_human(load_auth_config(env), header)

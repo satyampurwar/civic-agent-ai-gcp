@@ -5,9 +5,9 @@ never raises to the model: failures come back as `{"status": "error", ...}`.
 Snapshot, collection and model settings come from server configuration only.
 
 Request counts come from the guarded BigQuery path; request lookup goes
-through the MCP server (`app/services/mcp_client.py`). The proposal tool is a
-stub until the action service exists (Phase 6); it returns clearly labelled
-sample data and never touches real systems.
+through the MCP server (`app/services/mcp_client.py`). The proposal tool calls
+the action service (`approvals/`) as a machine caller; the requester is the
+authenticated chat user from the tool context, never model text.
 """
 
 from __future__ import annotations
@@ -16,11 +16,14 @@ import hashlib
 import os
 from functools import cache
 
+from google.adk.tools import ToolContext
+
 from app.schemas.routing import Borough
 
 MAX_QUESTION_CHARS = 500
 MAX_EVIDENCE_CHARS = 1500
 MAX_FIELD_CHARS = 200
+MAX_SUMMARY_CHARS = 500
 TOP_K = 5
 
 
@@ -141,8 +144,10 @@ def get_request_counts(complaint_type: str, borough: Borough | None = None) -> d
     }
 
 
-def propose_mock_ticket(complaint_type: str, location: str, details: str) -> dict:
-    """Draft a MOCK 311 ticket proposal for human review (SAMPLE DATA STUB).
+async def propose_mock_ticket(
+    complaint_type: str, location: str, details: str, tool_context: ToolContext
+) -> dict:
+    """Create a MOCK 311 ticket proposal that waits for a human approver.
 
     This never submits anything. A separate human approver must review every
     proposal; this tool cannot approve or create tickets.
@@ -154,15 +159,34 @@ def propose_mock_ticket(complaint_type: str, location: str, details: str) -> dic
 
     Returns:
         A dict with `status` ("pending_human_approval"), `proposal_id`,
-        `sample_data` and `note`.
+        `expires_at` and `note`, or `{"status": "error", "message": ...}`.
     """
+    from app.services.action_client import ActionCallError, create_proposal
+
     fields = (complaint_type.strip(), location.strip(), details.strip())
-    if not all(fields) or any(len(f) > MAX_FIELD_CHARS * 2 for f in fields):
+    if not all(fields) or any(len(f) > MAX_FIELD_CHARS for f in fields):
         return {"status": "error", "message": "invalid proposal fields"}
-    proposal_id = "mock-" + hashlib.sha256("|".join(fields).encode()).hexdigest()[:10]
+    summary = f"{fields[0]} at {fields[1]}: {fields[2]}"
+    if len(summary) > MAX_SUMMARY_CHARS:
+        return {"status": "error", "message": "proposal too long"}
+    turn = f"{tool_context.session.id}\n{tool_context.invocation_id}"
+    payload = {
+        "action": "create_mock_ticket",
+        "is_mock": True,
+        "issue_summary": summary,
+    }
+    try:
+        proposal = await create_proposal(
+            requester=tool_context.user_id,
+            idempotency_key=hashlib.sha256(turn.encode()).hexdigest()[:32],
+            payload=payload,
+        )
+    except ActionCallError as exc:
+        return {"status": "error", "message": exc.code}
     return {
         "status": "pending_human_approval",
-        "proposal_id": proposal_id,
-        "sample_data": True,
-        "note": "Nothing was submitted. The approval service arrives in Phase 6.",
+        "proposal_id": proposal["proposal_id"],
+        "expires_at": proposal["expires_at"],
+        "is_mock": True,
+        "note": "Nothing was submitted. A separate human approver must approve it.",
     }

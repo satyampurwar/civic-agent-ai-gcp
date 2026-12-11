@@ -1,8 +1,9 @@
 """CivicAgent HTTP API: POST /chat and GET /healthz.
 
-Phase 4 serves the workflow locally with in-memory sessions. Verified user
-identity (Identity Platform) arrives with the Cloud Run phases; until then
-every /chat call outside APP_ENV=local is rejected.
+Sessions are in memory unless SESSION_BACKEND=firestore selects the Firestore
+`sessions` database. Verified user identity (Identity Platform) arrives with
+the Cloud Run phases; until then every /chat call outside APP_ENV=local is
+rejected.
 """
 
 from __future__ import annotations
@@ -18,8 +19,9 @@ from collections.abc import AsyncIterator
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from google.adk.errors._stale_session_error import StaleSessionError
 from google.adk.runners import Runner
-from google.adk.sessions import InMemorySessionService
+from google.adk.sessions import BaseSessionService, InMemorySessionService
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -86,12 +88,30 @@ def check_environment() -> str:
     return env
 
 
+def session_service() -> BaseSessionService:
+    """In-memory by default; SESSION_BACKEND=firestore uses the sessions database."""
+    backend = os.environ.get("SESSION_BACKEND", "memory")
+    if backend == "memory":
+        return InMemorySessionService()
+    if backend != "firestore":
+        raise RuntimeError("SESSION_BACKEND must be 'memory' or 'firestore'")
+    from google.cloud import firestore
+
+    from app.services.firestore_sessions import FirestoreSessionService
+
+    client = firestore.AsyncClient(
+        project=os.environ["GOOGLE_CLOUD_PROJECT"],
+        database=os.environ.get("SESSION_DB", "sessions"),
+    )
+    return FirestoreSessionService(client)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     api.state.app_env = check_environment()
     from app.agent import app as adk_app
 
-    api.state.runner = Runner(app=adk_app, session_service=InMemorySessionService())
+    api.state.runner = Runner(app=adk_app, session_service=session_service())
     api.state.busy_sessions = set()
     yield
 
@@ -233,6 +253,8 @@ async def chat(
             turn = await run_turn(runner, subject, session.id, body.message)
     except TimeoutError as exc:
         raise ApiError(504, "deadline_exceeded") from exc
+    except StaleSessionError as exc:
+        raise ApiError(409, "session_busy") from exc
     finally:
         busy.discard(key)
 

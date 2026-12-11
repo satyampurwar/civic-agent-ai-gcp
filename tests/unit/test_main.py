@@ -146,6 +146,28 @@ def test_concurrent_turn_on_same_session_is_rejected(client, monkeypatch):
     assert response.json()["error"] == "session_busy"
 
 
+def test_stale_session_write_is_a_conflict(client, monkeypatch):
+    from google.adk.errors._stale_session_error import StaleSessionError
+    from google.adk.sessions import InMemorySessionService
+
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+
+    async def stale(self, session, event):
+        raise StaleSessionError("modified by another writer")
+
+    monkeypatch.setattr(InMemorySessionService, "append_event", stale)
+    response = chat(client, "help")
+    assert response.status_code == 409
+    assert response.json()["error"] == "session_busy"
+
+
+def test_startup_fails_on_unknown_session_backend(local_env, monkeypatch):
+    monkeypatch.setenv("SESSION_BACKEND", "redis")
+    with pytest.raises(RuntimeError, match="SESSION_BACKEND must be"):
+        with TestClient(main.app):
+            pass
+
+
 @pytest.mark.parametrize(
     "payload",
     [

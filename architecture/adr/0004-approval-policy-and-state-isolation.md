@@ -77,3 +77,5 @@ phase). Installed: `google-cloud-firestore` 2.34.2, `google-adk` 2.15.1
   verification exist; the cloud mode fails closed meanwhile.
 - The approvals service and the agent share `approvals/auth.py` for local
   token minting; the container build must include it (Phase 7).
+- Phase 7A replaced the cloud fail-closed mode with Google ID-token
+  verification; see ADR 0005.

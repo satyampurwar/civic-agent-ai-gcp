@@ -1,9 +1,12 @@
 # approvals
 
-Status: **local-tested** (Phase 6, Firestore emulator). Identity is a
-clearly labelled **local-only milestone**; Identity Platform and Google
-ID-token verification are not built yet, so `APP_ENV=cloud` rejects every
-authenticated call.
+Status: **cloud-tested** (Phase 7A, private Cloud Run service `civic-action`
+as `civic-action`; Phase 6 emulator tests). `APP_ENV=local` uses HS256 test
+tokens. `APP_ENV=cloud` accepts Google ID tokens: machine callers by
+verified service-account email (audience `ACTION_TOKEN_AUDIENCE`, this
+service's URL), approvers by Google account `sub` (audiences
+`HUMAN_TOKEN_AUDIENCES`). Identity Platform replaces the human tokens in
+Phase 8; see ADR 0005.
 
 Action policy service. Machine callers may only create pending proposals;
 a separately authenticated human approver on an allowlist approves or rejects.
@@ -16,7 +19,7 @@ to this database.
 | `POST /proposals` | allowlisted machine token | `PENDING_APPROVAL` proposal, version 1, payload hash; same idempotency key and payload returns the same proposal |
 | `GET /proposals/{id}` | the requester or an allowlisted approver (human token) | proposal view; anyone else gets 404 |
 | `POST /approvals/{id}` | allowlisted human approver, not the requester | `EXECUTED` plus a deterministic mock ticket, or `REJECTED`; replays return the stored outcome |
-| `GET /healthz` | anyone | `{"status": "ok"}` |
+| `GET /healthz` | anyone (local only: Cloud Run reserves this path) | `{"status": "ok"}` |
 
 Errors are `{"error": code, "trace_id": ...}`: 401 `unauthenticated` or
 `invalid_token`, 403 `machine_required`, `human_required`, `not_approver`,

@@ -952,3 +952,93 @@ structured audit lines go to stdout until it is deployed in Phase 7);
 optional TTL policies on `expire_at`.
 
 Tests: 330 passed (296 unit, 34 emulator).
+
+## Phase 7A — private Cloud Run services (complete, cloud-tested, 2026-12-12)
+
+Design: `architecture/adr/0005-cloud-run-deployment-and-service-identity.md`.
+Owner decisions: Google-account ID tokens as the interim human identity, a
+second Google account as approver, local Docker builds, trust Cloud Run IAM
+for signature-stripped user tokens.
+
+### Code
+
+- `app/services/service_auth.py`: `SERVICE_AUTH=google_id_token` fetches an
+  ID token per call (audience = service origin). Used by
+  `app/services/mcp_client.py` (MCP `streamable_http_client` with an
+  `httpx2` client carrying the header) and `app/services/action_client.py`.
+- `approvals/auth.py` cloud mode: machine tokens fully verified (audience =
+  `ACTION_TOKEN_AUDIENCE`, verified service-account email on the allowlist);
+  human tokens via `human_subject` (fully signed, or Cloud Run's
+  `SIGNATURE_REMOVED_BY_GOOGLE` marker with claim checks; `sub` allowlist).
+  Rejections log the reason, never the token.
+- `app/main.py` cloud identity: Google user token, `sub` in
+  `CHAT_USER_SUBJECTS`; `approvals/main.py` binds `HOST`.
+- `Dockerfile` (one image, three commands; no dev dependencies; non-root),
+  allowlist `.dockerignore`, `tests/unit/test_container.py`.
+- `pyproject.toml`: dropped the duplicate `google-cloud-aiplatform[evaluation]`
+  runtime dependency (still in the `eval` extra); lock changed by 2 lines,
+  no version changes.
+- `scripts/verify_cloud_run.py`: end-to-end checks with gcloud user tokens.
+
+### Console (owner) and CLI
+
+| Step | By | Result |
+|---|---|---|
+| Artifact Registry `civic-images` (Docker, Standard, us-central1, immutable tags, scanning off) | Owner, Console | Verified with `gcloud artifacts repositories describe` |
+| Approver signs in to gcloud with `--no-activate` | Owner, terminal | Active account unchanged; approver `sub` read from its ID token |
+| Image build and push (linux/amd64) | Agent, CLI | First pushes of the 1.4 GB environment layer failed twice through Docker Desktop's proxy; after removing the evaluation extra: 536 MB environment, 187 MB compressed, pushed first try |
+| Deploy `civic-mcp`, `civic-action`, `civic-agent` | Owner, Console | Verified: Ready, image, command, service account, memory, max 1 instance (service level), environment variables |
+| Invoker grants | Owner, Console | civic-agent on MCP and action; approver on action; verified with `get-iam-policy` |
+| Image updates `phase7a-2` … `phase7a-4` | Agent, CLI (`gcloud run services update --image`, owner approved) | All three services on `phase7a-4` |
+
+### Findings during the cloud test
+
+1. `GET /healthz` returned 404 without reaching IAM: Cloud Run reserves it.
+2. Owner's valid token → 401 `invalid_token`. Logged reason:
+   `MalformedError: Could not verify token signature`. Cloud Run replaces the
+   signature of Google user-account tokens (both `Authorization` and
+   `X-Serverless-Authorization`); service-account tokens keep theirs. Owner
+   chose to trust the IAM check for user tokens (ADR 0005).
+3. The first 19/19 run hid a failure: the knowledge answer had 0 citations
+   (`retrieve_service_knowledge:error`). The image lacked `ingestion/`, and
+   the import error was swallowed. Fixed, logged, and guarded by a unit test;
+   the script now checks content, not only status.
+
+### Results (`scripts/verify_cloud_run.py`, 25/25)
+
+| Check | Result |
+|---|---|
+| Public invoker on any service | none |
+| No token (agent, MCP, action) | 403 from IAM |
+| Approver on agent and MCP (no invoker) | 403 |
+| Human token on `POST /proposals` | 403 `machine_required` |
+| Knowledge answer | route knowledge, 2 citations |
+| Second turn on the same session | same Firestore session |
+| Lookup 63577994 | trajectory `lookup_request`; MCP log: 1 row, 10 MiB billed |
+| Analytics (noise by borough) | 5 rows |
+| Proposal | `pending_human_approval`, `09c5c0b05b044554a8e308dc5ab39e8f` |
+| Requester approves | 403 `not_approver` |
+| Approver approves | `EXECUTED`, `tkt-7136e76061ac06e07f15` |
+| Replay | same ticket, `replayed: true` |
+
+Cloud Logging (civic-action): `proposal_created` with actor
+`civic-agent@<PROJECT_ID>.iam.gserviceaccount.com`, `proposal_executed` with
+the approver's `sub`. Firestore: sessions in `sessions`; mock tickets in
+`actions`.
+
+### `civic-agent` denied-query test (deferred from Phase 5)
+
+Temporary Cloud Run job `civic-agent-bq-probe` (image `phase7a-4`, service
+account civic-agent, `maximum_bytes_billed` 100 MB, owner approved), one
+execution, then deleted:
+
+| Query | Result |
+|---|---|
+| `SELECT COUNT(*)` from `serving.request_analytics` | Allowed, 90,575 (10 MB billed) |
+| `SELECT COUNT(*)` from `curated.service_requests` | 403 Access Denied |
+| `DELETE ... WHERE FALSE` on `curated.service_requests` | 403 Access Denied |
+
+Not done in 7A: MCP wrong-audience and tool-timeout cases in the cloud
+(unit-tested; a wrong-audience service-account token needs impersonation).
+
+Tests: 365 passed (331 unit, 34 emulator).

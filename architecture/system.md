@@ -11,11 +11,19 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Grounded answers with validated citations (`app/services/rag.py`) | cloud-tested (Phase 3); used by the knowledge nodes (Phase 4) |
 | ADK graph workflow: router, knowledge, compound branches (`app/agent.py`) | local-tested (Phase 4) against real Gemini and Agent Retrieval |
 | Analytics text-to-SQL (`app/security/sql_validator.py`, `app/services/analytics.py`) | local-tested against real BigQuery (Phase 5) |
-| Read-only MCP server (`mcp_server/`) and lookup through MCP | local-tested against real BigQuery (Phase 5, MCP Inspector and ADK Web) |
-| Proposal specialist → action policy service (`approvals/`) | local-tested (Phase 6, emulator) and run against the real `actions` database as `civic-action`; local-only identity milestone |
+| Read-only MCP server (`mcp_server/`) and lookup through MCP | cloud-tested (Phase 7A): private Cloud Run `civic-mcp`, called by the agent with per-call ID tokens |
+| Proposal specialist → action policy service (`approvals/`) | cloud-tested (Phase 7A): private Cloud Run `civic-action`; verified machine token from the agent, human approval by an allowlisted second account |
 | Firestore named databases `sessions`, `actions`, `ingestion` with database-scoped IAM | cloud-tested (Phase 6 isolation check under each identity) |
-| FastAPI `POST /chat`, `GET /healthz` (`app/main.py`) | local-tested (Phase 4); sessions in memory or Firestore (`SESSION_BACKEND`, Phase 6); local test identity only |
+| FastAPI `POST /chat` (`app/main.py`) | cloud-tested (Phase 7A): private Cloud Run `civic-agent`, Firestore sessions, Google-account ID tokens with a `sub` allowlist (interim until Identity Platform) |
+| Event-driven ingestion worker, API Gateway, Identity Platform, frontend | planned (Phase 7B, 8) |
 | Everything else | planned |
+
+Deployment and identity: ADR 0005. One image runs all three services; every
+service requires authentication. The agent fetches a Google ID token per
+call for the MCP and action services, and the action service verifies it
+again. User-account tokens arrive with `SIGNATURE_REMOVED_BY_GOOGLE` after
+Cloud Run checks them; their claims are trusted only because each service
+requires authentication.
 
 ## Request, data and control planes
 

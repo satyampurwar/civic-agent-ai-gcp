@@ -4,7 +4,8 @@ Required ADRs (spec §16.1):
 
 1. Agent Retrieval exact KNN vs ANN vs Firestore/BigQuery vectors —
    [0001](0001-agent-retrieval-exact-knn.md), accepted
-2. Cloud Run vs Agent Runtime
+2. Cloud Run vs Agent Runtime —
+   [0005](0005-cloud-run-deployment-and-service-identity.md), accepted
 3. Agent routing vs deterministic orchestration —
    [0002](0002-graph-workflow-deterministic-routing.md), accepted
 4. MCP vs OpenAPI/A2A — [0003](0003-mcp-readonly-lookup-server.md), accepted

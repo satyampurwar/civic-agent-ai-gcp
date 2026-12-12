@@ -17,7 +17,7 @@ credit balance, expiry, account email) belong in gitignored
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
-| 7 | Cloud deployment and event ingestion | Not started | — | — |
+| 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. 7B (event ingestion) not started | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | Not started | — | — |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
 | 10 | Terraform and CI/CD | Not started | — | — |
@@ -52,6 +52,11 @@ Created by the owner in the Console; verified read-only by the agent.
 | datastore.user with database conditions: civic-action → actions, civic-agent → sessions, civic-ingest → ingestion | Project IAM bindings (conditional) | — | 2026-12-11 | 6 | Active | — |
 | Token Creator for owner on `civic-agent`, `civic-action`, `civic-ingest`, `civic-mcp` | Temporary SA IAM bindings | — | 2026-12-11 | 6 | Removed after isolation check (verified: no SA-level bindings) | 2026-12-11 |
 | Synthetic smoke-test documents: proposal `0492152d…`, ticket `tkt-cc22df7e202697e31fb2`, 2 audit events, 1 idempotency key (actions); session `30e3999d…` with 1 event (sessions) | Firestore documents | us-central1 | 2026-12-11 | 6 | Kept as evidence | — |
+| `civic-images` (Docker, Standard, immutable tags, scanning off) | Artifact Registry repository | us-central1 | 2026-12-12 | 7 | Active; images `civic-services:phase7a-1` … `phase7a-4` (only `phase7a-4` deployed) | — |
+| `civic-mcp`, `civic-action`, `civic-agent` (require authentication, min 0 / max 1, request-based billing, 512 MiB / 512 MiB / 1 GiB) | Cloud Run services | us-central1 | 2026-12-12 | 7 | Active, image `phase7a-4` | — |
+| run.invoker: civic-agent on `civic-mcp` and `civic-action`; approver Google account on `civic-action` | Cloud Run service IAM | — | 2026-12-12 | 7 | Active | — |
+| `civic-agent-bq-probe` (image `phase7a-4`, SA civic-agent, 3 capped queries) | Temporary Cloud Run job | us-central1 | 2026-12-12 | 7 | Deleted after one execution | 2026-12-12 |
+| Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
 
@@ -67,6 +72,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-10/11 | Phase 5 Step 2 (6 local ADK Web turns, each 3–4 flash-lite calls; 4 BigQuery queries, 3.4–4.6 MiB processed and 10 MiB billed each (minimum), 40 MiB billed in total; no new resources) | not yet reported (expected $0.00, within the BigQuery free tier; Gemini < $0.01) | — | — | BigQuery Job history (owner); check Billing → Reports after 24 h |
 | 2026-12-11 | Phase 5 Steps 4–5 (MCP Inspector: 4 BigQuery queries; ADK Web: 1 lookup query plus 1 router call; rejected calls ran no query; no new resources) | not yet reported (expected $0.00: 5 queries at the 10 MiB minimum, about 50 MiB, within the free tier) | — | — | Query count from the Inspector log and ADK event; bytes billed not checked in Job history |
 | 2026-12-11 | Phase 6 (3 Firestore named databases, no free tier; isolation check: 3 probe write/read/delete sets plus 9 denied calls; smoke test: a few dozen reads and writes; no model calls) | not yet reported (expected < $0.01 at $0.09 per 100k writes, $0.03 per 100k reads) | — | — | Operation count from the scripts; check Billing → Reports after 24 h |
+| 2026-12-12 | Phase 7A (Artifact Registry: one 187 MB compressed image plus small rebuild layers; 3 Cloud Run services at min 0, a few minutes of request time; about 15 `/chat` turns with flash-lite calls; about 10 BigQuery queries at the 10 MiB minimum; one probe job execution; a few hundred Firestore operations) | not yet reported (expected < $0.05; Cloud Run and BigQuery within free tiers, registry storage under the 0.5 GB free allowance) | — | — | Service logs and script output; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -175,6 +181,39 @@ signing keys; cloud mode rejects every call). Local tools added: Homebrew
 Local checks: `ruff check`, `ruff format`, `pytest tests/unit tests/emulator`
 (330 passed: 296 unit, 34 emulator).
 
+## Phase 7A — private Cloud Run services (complete, cloud-tested)
+
+Details in `docs/build-log.md`; design in
+`architecture/adr/0005-cloud-run-deployment-and-service-identity.md`. Owner
+created the registry, the three services and the invoker grants in the
+Console; image pushes, image updates and the temporary probe job were CLI
+with owner approval.
+
+| Done criterion (spec §11, 7A part) | Result |
+|---|---|
+| Private services, one identity each | `civic-agent`, `civic-mcp`, `civic-action` require authentication; no public invoker on any; each runs as its own service account |
+| Unauthenticated and unauthorized callers refused | No token → 403 on all three; approver account (no invoker) → 403 on agent and MCP |
+| Agent → MCP with ID token | Lookup of request 63577994 through `civic-mcp` (trajectory `lookup_request`, one parameterized BigQuery query) |
+| Agent → action with verified machine token | Audit line `proposal_created` with actor `civic-agent@…`; a human token on `/proposals` → 403 `machine_required` |
+| Human approval end to end | Requester cannot approve (403 `not_approver`); approver approves → `EXECUTED`, mock ticket; replay returns the same ticket |
+| Grounded answers and analytics in the cloud | Knowledge answer with 2 citations; analytics 5 rows through the serving view |
+| Durable sessions | Second turn reused the Firestore session (`sessions` database) |
+| `civic-agent` denied outside the view (deferred from Phase 5) | Probe job as civic-agent: view SELECT allowed (90,575, 10 MB billed); base-table SELECT and DELETE → 403 Access Denied; job deleted |
+
+`scripts/verify_cloud_run.py`: 25/25 checks passed (2026-12-12).
+
+Local checks: `ruff check`, `ruff format`, `pytest tests/unit tests/emulator`
+(365 passed: 331 unit, 34 emulator).
+
+Fixed on the way (each found by a cloud check):
+
+- Cloud Run strips the signature of Google user-account tokens, so in-app
+  signature checks failed; resolved per ADR 0005 (owner decision).
+- The image lacked `ingestion/` (query embeddings), and a broad `except`
+  hid the import error; the image now includes it, failures are logged, and
+  a unit test checks that the image copies every imported package.
+- Cloud Run reserves `/healthz`; the script probes `/` instead.
+
 ## Phase 0 — tools and scaffold
 
 **Scope:** local repository only; no cloud calls (scaffold generated with
@@ -213,7 +252,7 @@ base agent can be inspected ✅.
 
 - [ ] Owner: create `.cursorignore` (agent write was blocked by Cursor permissions)
 - [ ] Owner: install Terraform before Phase 10 (`brew install hashicorp/tap/terraform`)
-- [ ] Owner: start Docker Desktop before Phase 7 image builds
+- [x] Owner: start Docker Desktop before Phase 7 image builds
 - [x] Phase 1: create named gcloud configuration `civic-agent` for the project account
 - [x] Phase 1: `gcloud auth application-default login` with the project account
 - [x] Phase 1: dedicated project, billing link and core APIs (owner, Console)
@@ -244,32 +283,35 @@ base agent can be inspected ✅.
       validated BigQuery path (2026-12-11)
 - [x] Phase 5: bytes billed for the 4 Step 2 queries recorded from Job history
       (40 MiB in total)
-- [ ] Phase 7: denied-query test as `civic-agent` on the deployed Cloud Run
-      identity (view SELECT allowed; base-table SELECT and DML denied).
-      Owner deferred it from Phase 5 Step 3 (2026-12-11) to avoid a
-      temporary Token Creator grant; `civic-mcp` was already tested in Phase 2
+- [x] Phase 7: denied-query test as `civic-agent` on the deployed identity
+      (temporary Cloud Run job; view allowed, base-table SELECT and DELETE
+      denied; job deleted) (2026-12-12)
 - [x] Phase 5 Steps 4–5: MCP server (`lookup_request`, borough and agency
       summaries), MCP Inspector check, `lookup_request` stub replaced (2026-12-11)
-- [ ] Phase 7: deploy the MCP server privately as `civic-mcp` (invoker only
-      `civic-agent`); add per-call Google ID-token auth in
-      `app/services/mcp_client.py`; test missing token, wrong audience and
-      tool timeout
+- [x] Phase 7: deploy the MCP server privately as `civic-mcp` (invoker only
+      `civic-agent`) with per-call ID tokens; missing token and non-invoker
+      refused (2026-12-12)
+- [ ] Later: MCP wrong-audience and tool-timeout cases are unit-tested only
+      (a wrong-audience service-account token needs impersonation)
 - [ ] Later: validator could also check `created_date` filters in the SQL
       itself (today the date check uses the plan's range and the question text)
 - [x] Phase 6: replace `propose_mock_ticket` with the action policy service;
       move session state to the Firestore `sessions` database with
       optimistic versioning (2026-12-11)
-- [ ] Phase 7: deploy `civic-action-service` as `civic-action`; machine auth
-      with Google ID tokens (agent → action service); include `approvals/`
-      in the agent image (shared token code); check audit lines in Cloud Logging
-- [ ] Phase 7: run the deployed agent with `SESSION_BACKEND=firestore`
+- [x] Phase 7: deploy the action service as `civic-action`; machine auth with
+      Google ID tokens; audit lines checked in Cloud Logging (2026-12-12)
+- [x] Phase 7: run the deployed agent with `SESSION_BACKEND=firestore` (2026-12-12)
+- [ ] Phase 7B: event-driven ingestion worker, Eventarc trigger, subset
+      snapshot and replay test
+- [ ] Optional cleanup: delete unused images `phase7a-1` … `phase7a-3` from
+      `civic-images` (immutable tags; storage is within the free allowance)
 - [ ] Phase 8: Identity Platform human tokens for approvers and requesters
       (replace the local HS256 milestone)
 - [ ] Optional: Firestore TTL policies on `expire_at` (`sessions`, `events`,
       `idempotency_keys`)
-- [ ] Phase 7: choose the deployed entry point (`app/main.py` vs scaffold
-      `app/fast_api_app.py`, which enables cloud telemetry and the ADK dev UI)
-- [ ] Phase 8: verified user identity for `/chat` (cloud mode currently rejects all calls)
+- [x] Phase 7: deployed entry point is `app/main.py` (ADR 0005)
+- [ ] Phase 8: Identity Platform for `/chat` and approvals (Phase 7A uses
+      Google-account ID tokens checked by Cloud Run IAM plus a `sub` allowlist)
 - [ ] Phase 9: exercise the real timeout paths and calibrate step and token limits
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth

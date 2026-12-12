@@ -8,6 +8,7 @@ are checked against retrieved chunks and URLs come from retrieval metadata.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -17,6 +18,8 @@ from pydantic import ValidationError
 from app.agents.tools import _clients, get_request_counts, search_hits
 from app.schemas.analytics import SqlPlan
 from app.schemas.routing import parse_decision
+
+logger = logging.getLogger("civic.nodes")
 
 MAX_MESSAGE_CHARS = 2000
 TOOL_TIMEOUT_S = 20.0
@@ -136,6 +139,7 @@ async def grounded_answer(question: str):
         )
         return result, retrieved_at
     except Exception:
+        logger.warning("knowledge retrieval failed", exc_info=True)
         return None
 
 
@@ -238,6 +242,7 @@ async def execute_sql(node_input, ctx):
     except AnalyticsError as exc:
         error = exc
     except Exception:
+        logger.warning("analytics failed", exc_info=True)
         error = AnalyticsError("unavailable")
     else:
         yield Event(
@@ -352,6 +357,7 @@ async def compound_analytics(node_input: str, ctx):
             TOOL_TIMEOUT_S,
         )
     except Exception:
+        logger.warning("compound analytics failed", exc_info=True)
         counts = {"status": "error"}
     return Event(output={"ok": counts.get("status") == "ok", **counts})
 

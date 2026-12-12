@@ -15,7 +15,8 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Proposal specialist → action policy service (`approvals/`) | cloud-tested (Phase 7A): private Cloud Run `civic-action`; verified machine token from the agent, human approval by an allowlisted second account |
 | Firestore named databases `sessions`, `actions`, `ingestion` with database-scoped IAM | cloud-tested (Phase 6 isolation check under each identity) |
 | FastAPI `POST /chat` (`app/main.py`) | cloud-tested (Phase 7A): private Cloud Run `civic-agent`, Firestore sessions, Google-account ID tokens with a `sub` allowlist (interim until Identity Platform) |
-| Event-driven ingestion worker, API Gateway, Identity Platform, frontend | planned (Phase 7B, 8) |
+| Event-driven ingestion (`ingestion/worker.py`, `load.py`, `runs.py`) | cloud-tested (Phase 7B): Eventarc trigger → private Cloud Run `civic-ingest-worker` as civic-ingest; manifest-last runs, leased run ledger in the `ingestion` database, duplicate and quarantine paths checked (ADR 0006) |
+| API Gateway, Identity Platform, frontend | planned (Phase 8) |
 | Everything else | planned |
 
 Deployment and identity: ADR 0005. One image runs all three services; every
@@ -52,11 +53,39 @@ flowchart TD
     W --> V0[BigQuery raw and curated tables]
     V0 --> V
     W --> G
-    W --> F3[Ingestion checkpoint DB]
+    W --> F3[Ingestion run ledger DB]
     O -.-> T[Cloud Logging / Trace / Monitoring]
     M -.-> T
     S -.-> T
     W -.-> T
+```
+
+## Event-driven ingestion (Phase 7B, as built)
+
+[ADR 0006](adr/0006-event-driven-ingestion.md).
+
+```mermaid
+sequenceDiagram
+    participant O as Uploader (owner)
+    participant C as Cloud Storage raw bucket
+    participant E as Eventarc (civic-eventarc)
+    participant W as Worker (civic-ingest)
+    participant F as Firestore ingestion DB
+    participant B as BigQuery
+    participant R as Agent Retrieval
+    O->>C: ingest/<run>/requests.csv, services.json
+    C->>E: finalized events
+    E->>W: POST /events → 200 ignored (not a manifest)
+    O->>C: ingest/<run>/manifest.json (last)
+    C->>E: finalized event (generation g)
+    E->>W: POST /events
+    W->>F: claim run sha256(object#g): lease, attempt n
+    W->>C: read manifest@g and files, verify SHA-256, size, counts
+    W->>R: GET each object ID (skip identical, stop on conflict)
+    W->>B: load staging → insert-only MERGE → check → drop staging
+    W->>R: embed and create only missing objects
+    W->>F: COMPLETED (only if attempt n still holds the lease)
+    W-->>E: 200 (bad input: QUARANTINED, 200; transient: 500, redelivered)
 ```
 
 ## Supervisor workflow (Phase 6, as built)

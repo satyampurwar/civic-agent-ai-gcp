@@ -17,7 +17,7 @@ credit balance, expiry, account email) belong in gitignored
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
-| 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. 7B (event ingestion) in progress: loader, worker and tests done locally; image `phase7b-1` pushed; deploy, IAM and trigger pending | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
+| 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | Not started | — | — |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
 | 10 | Terraform and CI/CD | Not started | — | — |
@@ -52,10 +52,15 @@ Created by the owner in the Console; verified read-only by the agent.
 | datastore.user with database conditions: civic-action → actions, civic-agent → sessions, civic-ingest → ingestion | Project IAM bindings (conditional) | — | 2026-12-11 | 6 | Active | — |
 | Token Creator for owner on `civic-agent`, `civic-action`, `civic-ingest`, `civic-mcp` | Temporary SA IAM bindings | — | 2026-12-11 | 6 | Removed after isolation check (verified: no SA-level bindings) | 2026-12-11 |
 | Synthetic smoke-test documents: proposal `0492152d…`, ticket `tkt-cc22df7e202697e31fb2`, 2 audit events, 1 idempotency key (actions); session `30e3999d…` with 1 event (sessions) | Firestore documents | us-central1 | 2026-12-11 | 6 | Kept as evidence | — |
-| `civic-images` (Docker, Standard, immutable tags, scanning off) | Artifact Registry repository | us-central1 | 2026-12-12 | 7 | Active; images `civic-services:phase7a-1` … `phase7a-4` (only `phase7a-4` deployed) and `phase7b-1` (ingestion worker, pushed 2026-12-12, not deployed) | — |
+| `civic-images` (Docker, Standard, immutable tags, scanning off) | Artifact Registry repository | us-central1 | 2026-12-12 | 7 | Active; images `civic-services:phase7a-1` … `phase7a-4` (only `phase7a-4` deployed) and `phase7b-1`, `phase7b-2` (`civic-ingest-worker` on `phase7b-2` since 2026-12-12) | — |
 | `civic-mcp`, `civic-action`, `civic-agent` (require authentication, min 0 / max 1, request-based billing, 512 MiB / 512 MiB / 1 GiB) | Cloud Run services | us-central1 | 2026-12-12 | 7 | Active, image `phase7a-4` | — |
 | run.invoker: civic-agent on `civic-mcp` and `civic-action`; approver Google account on `civic-action` | Cloud Run service IAM | — | 2026-12-12 | 7 | Active | — |
 | `civic-agent-bq-probe` (image `phase7a-4`, SA civic-agent, 3 capped queries) | Temporary Cloud Run job | us-central1 | 2026-12-12 | 7 | Deleted after one execution | 2026-12-12 |
+| `civic-ingest-worker` (image `phase7b-2`, first deployed as `phase7b-1`, `-m ingestion.worker`, SA civic-ingest, ingress internal, require auth, min 0 / max 1, 1 GiB, 600 s, concurrency 4) | Cloud Run service | us-central1 | 2026-12-12 | 7B | Active | — |
+| eventReceiver for civic-eventarc; pubsub.publisher for the Storage service agent (project); run.invoker for civic-eventarc on `civic-ingest-worker` only | IAM bindings | — | 2026-12-12 | 7B | Active | — |
+| `civic-storage-finalized` (finalized events on the raw bucket → worker `/events`, SA civic-eventarc, retries on) with its topic, bucket notification and push subscription (ack deadline raised to 600 s) | Eventarc trigger | us-central1 | 2026-12-12 | 7B | Active; 11 deliveries in the cloud test, all 200 | — |
+| `ingest/subset-001/` (3 files, manifest uploaded twice), `ingest/subset-bad/` (3 files, wrong checksum), 3 folder placeholders (~130 KB) | Cloud Storage objects (test data) | us-central1 | 2026-12-12 | 7B | Kept as evidence | — |
+| 4 `ingestion_runs` documents (3 COMPLETED, 1 QUARANTINED) | Firestore documents | us-central1 | 2026-12-12 | 7B | Kept as evidence | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -74,6 +79,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-11 | Phase 6 (3 Firestore named databases, no free tier; isolation check: 3 probe write/read/delete sets plus 9 denied calls; smoke test: a few dozen reads and writes; no model calls) | not yet reported (expected < $0.01 at $0.09 per 100k writes, $0.03 per 100k reads) | — | — | Operation count from the scripts; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7A (Artifact Registry: one 187 MB compressed image plus small rebuild layers; 3 Cloud Run services at min 0, a few minutes of request time; about 15 `/chat` turns with flash-lite calls; about 10 BigQuery queries at the 10 MiB minimum; one probe job execution; a few hundred Firestore operations) | not yet reported (expected < $0.05; Cloud Run and BigQuery within free tiers, registry storage under the 0.5 GB free allowance) | — | — | Service logs and script output; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B Steps 1–3 (two BigQuery dry runs, not billed; about 40 Agent Retrieval GETs; 1 Cloud Storage metadata read; image `phase7b-1`, only changed layers pushed; no new resources, no embeddings) | not yet reported (expected < $0.01) | — | — | Script output; check Billing → Reports after 24 h |
+| 2026-12-12 | Phase 7B cloud test (worker at min 0, about 30 s of request time; 6 BigQuery jobs: 2 loads (free), 4 queries at 20 MiB billed each, 80 MiB in total; about 60 Agent Retrieval reads; a few dozen Firestore operations; ~130 KB in Cloud Storage; 0 embeddings; image `phase7b-2` push) | not yet reported (expected < $0.01; BigQuery within the free tier) | — | — | BigQuery job metadata, worker logs; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -215,10 +221,28 @@ Fixed on the way (each found by a cloud check):
   a unit test checks that the image copies every imported package.
 - Cloud Run reserves `/healthz`; the script probes `/` instead.
 
-## Phase 7B — event-driven ingestion (in progress)
+## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
-Steps 1–3 (code, local tests, image) done on 2026-12-12; details in
-`docs/build-log.md`. No cloud resources created or changed.
+Details in `docs/build-log.md`; design in
+`architecture/adr/0006-event-driven-ingestion.md`. Owner deployed the worker,
+made the three IAM grants, created the trigger, raised its ack deadline and
+uploaded the test data in the Console; the agent verified read-only.
+
+| Done criterion (spec §11.3) | Cloud result |
+|---|---|
+| Upload triggers ingestion through Eventarc | `subset-001` manifest → one run, about 7 s; 500 rows staged, 0 curated inserts, 20 vectors already present, 0 created, 0 embedding calls |
+| Non-manifest objects ignored | 3 folder placeholders and 4 data files → 200 ignored, no run |
+| Duplicate delivery is a no-op | Same generation again (CLI, same run record) → `duplicate`, no BigQuery job |
+| Re-upload is safe | New manifest generation → new run, COMPLETED, 0 inserts, 0 vectors |
+| Bad input quarantined, not retried | `subset-bad` → `QUARANTINED checksum_mismatch` in 0.4 s, 200 to Eventarc, no BigQuery job |
+| Serving data unchanged | curated 90,575 rows for `877446e7a20d8294`; vectors 202; staging tables dropped; `raw` holds only the Phase 2 table |
+| Least privilege | Worker as civic-ingest (no new roles); civic-eventarc invoker on the worker only; Pub/Sub service agent's built-in role covers push tokens, so the offered Token Creator grant was declined |
+
+Found in the cloud run: BigQuery warned that fixed job IDs need
+`job_retry=None`; fixed in code and image `phase7b-2`; owner rolled it out (revision 2) and a
+fourth `subset-001` run completed with 0 inserts, 0 vectors and no warning.
+
+### Local checks (Steps 1–3)
 
 | Check | Result |
 |---|---|
@@ -282,7 +306,7 @@ base agent can be inspected ✅.
 - [ ] Owner: confirm $50 / $150 budgets in Console; record credit, expiry and
       account type in `docs/billing-local.md`
 - [x] Phase 1 §5.2: create five service accounts and minimum project roles (owner, Console)
-- [ ] Phase 7: grant `roles/eventarc.eventReceiver` to `civic-eventarc` when the trigger is created
+- [x] Phase 7: grant `roles/eventarc.eventReceiver` to `civic-eventarc` when the trigger is created (2026-12-12)
 - [x] Phase 1 §5.3: create private raw bucket and grant `civic-ingest` objectViewer (owner, Console)
 - [x] Phase 1 §5.3: select model (`gemini-3.8-flash`, `global`); add `scripts/smoke_gemini.py`; local `.env`
 - [x] **Owner decision:** billing account upgraded to paid (Gemini usage may be
@@ -296,16 +320,17 @@ base agent can be inspected ✅.
 - [x] Phase 7: ingestion skips GCS folder placeholders (only
       `ingest/<run>/manifest.json` starts a run) (2026-12-12)
 - [ ] Phase 7: grant `civic-ingest` object create on the bucket when automated uploads start
-- [ ] Phase 7B Step 4: owner deploys `civic-ingest-worker` (image `phase7b-1`,
-      args `-m ingestion.worker`, SA civic-ingest, ingress internal, require auth,
-      min 0 / max 1, 1 GiB, timeout 600 s)
-- [ ] Phase 7B Step 5 (IAM, owner approval): eventReceiver for civic-eventarc,
-      pubsub.publisher for the Storage service agent, run.invoker for
-      civic-eventarc on the worker
-- [ ] Phase 7B Step 6: Eventarc trigger in us-central1 with path `/events`;
-      raise its subscription ack deadline to 600 s
-- [ ] Phase 7B Steps 7–9: upload `subset-001` manifest last; verify 0 rows,
-      0 vectors, replay, re-upload and `subset-bad`; ADR 0006
+- [x] Phase 7B Steps 4–9: worker deployed, IAM grants, trigger with 600 s ack
+      deadline, subset, duplicate, re-upload and quarantine verified; ADR 0006
+      (2026-12-12)
+- [x] Phase 7B: roll `civic-ingest-worker` to image `phase7b-2` (`job_retry`
+      fix); re-upload confirmed no warning (2026-12-12)
+- [ ] Phase 7B: optional dead-letter topic for the Eventarc subscription
+      (redeliveries currently stop after the 24 h retention)
+- [ ] Phase 10: Terraform must import the Eventarc-managed subscription to
+      keep the 600 s ack deadline
+- [ ] Revoke the approver's gcloud credential when Phase 8 replaces Google
+      tokens; optionally delete unused images `phase7a-1` … `phase7a-3`
 - [x] Phase 3: services content is from 2013–2019; code appends a freshness note to every answer
 - [ ] Phase 9: calibrate a retrieval score threshold (unanswerable top-1 up to 0.706 vs
       answerable from 0.748); use an independent judge or human spot checks for

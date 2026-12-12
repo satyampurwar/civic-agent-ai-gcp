@@ -1043,7 +1043,7 @@ Not done in 7A: MCP wrong-audience and tool-timeout cases in the cloud
 
 Tests: 365 passed (331 unit, 34 emulator).
 
-## Phase 7B — event-driven ingestion (in progress; Steps 1–3 local-tested, 2026-12-12)
+## Phase 7B — event-driven ingestion (complete, cloud-tested, 2026-12-12)
 
 Spec §11.3. A run starts only from `ingest/<run>/manifest.json` (uploaded
 last) in the raw bucket. No cloud resources were created or changed in
@@ -1104,7 +1104,32 @@ Steps 1–3.
   progress (answered 429 by the lease).
 - Retries: exponential backoff 10–600 s, message retention 24 h.
 
-### Next (owner)
+Design: `architecture/adr/0006-event-driven-ingestion.md`.
 
-Deploy the worker (Console), IAM grants (approval), trigger and ack deadline,
-manifest-last upload, cloud verification.
+### Steps 4–8 in the cloud (2026-12-12)
+
+| Step | By | Result |
+|---|---|---|
+| Deploy `civic-ingest-worker` (image `phase7b-1`, `-m ingestion.worker`, civic-ingest, ingress internal, require auth, max 1, 1 GiB, 600 s, concurrency 4, 13 variables) | Owner, Console | Verified with `gcloud run services describe`; Ready; clean startup log |
+| IAM: eventReceiver (civic-eventarc), pubsub.publisher (Storage service agent), run.invoker on the worker (civic-eventarc only) | Owner, Console | Verified in project and service policies; no SA-level bindings on civic-eventarc |
+| Trigger `civic-storage-finalized` (us-central1, raw bucket, finalized, path `/events`, retries on) | Owner, Console | First create failed (Eventarc service agent lacked `storage.buckets.get` while it was being provisioned); retry a minute later succeeded with no extra grant. Bucket notification `OBJECT_FINALIZE` → topic; push subscription with an OIDC token for civic-eventarc |
+| Ack deadline 10 s → 600 s | Owner, Console | Verified: 600 s, backoff 10–600 s, retention 24 h |
+| Offered grants declined | Owner | Token Creator for the Pub/Sub service agent (its built-in `roles/pubsub.serviceAgent` already has `iam.serviceAccounts.getOpenIdToken`); eventReceiver for the default compute account (not used) |
+
+| Check (step 8) | Result |
+|---|---|
+| Folder placeholders `ingest/`, `ingest/subset-001/`, `ingest/subset-bad/` and 4 data files | 200 ignored, no run |
+| `subset-001` manifest | COMPLETED attempt 1 in about 7 s (cold start about 7.7 s on the first event): 500 staged, 0 inserted, 20 vectors existing, 0 created, 0 embeddings |
+| Same generation again (`python -m ingestion.load`, owner ADC) | `duplicate`; no job |
+| Re-uploaded manifest (new generation) | New run COMPLETED, 0 inserted, 0 vectors |
+| `subset-bad` manifest | QUARANTINED `checksum_mismatch: requests.csv` in 0.4 s, 200 |
+| BigQuery | 6 jobs, all DONE and labelled: loads free, MERGE and check 20 MiB billed each; curated 90,575 for `877446e7a20d8294`; staging tables dropped |
+| Agent Retrieval | 202 objects |
+| Eventarc deliveries | 10 POSTs, all 200 |
+
+Found: BigQuery `FutureWarning` that query jobs with a fixed `job_id` should
+set `job_retry=None` (a failed job cannot be rerun under the same ID).
+Fixed in `BigQueryWarehouse._query`; image `phase7b-2` rolled out by the
+owner (revision `civic-ingest-worker-00002`); a re-uploaded `subset-001`
+manifest completed with 0 inserts, 0 vectors, 0 embeddings and no warning.
+Tests: 407 passed.

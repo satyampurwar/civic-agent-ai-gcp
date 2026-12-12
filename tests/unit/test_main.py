@@ -46,10 +46,73 @@ def test_chat_requires_a_local_test_identity(client, headers):
     assert body["trace_id"] == response.headers["X-Trace-Id"]
 
 
-def test_cloud_env_rejects_test_identity(monkeypatch):
+HUMAN_AUD = "human-client.apps.googleusercontent.com"
+CLOUD_USER = "100000000000000000001"
+
+
+@pytest.fixture
+def cloud_client(monkeypatch, google_tokens):
     monkeypatch.setenv("APP_ENV", "cloud")
-    with TestClient(main.app) as client:
-        assert chat(client, "hot water?").status_code == 401
+    monkeypatch.setenv("HUMAN_TOKEN_AUDIENCES", HUMAN_AUD)
+    monkeypatch.setenv("CHAT_USER_SUBJECTS", CLOUD_USER)
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def google_user(google_tokens, sub=CLOUD_USER, aud=HUMAN_AUD):
+    return {"Authorization": f"Bearer {google_tokens.user(sub, aud)}"}
+
+
+def test_cloud_env_rejects_test_identity(cloud_client):
+    assert chat(cloud_client, "hot water?").json()["error"] == "unauthenticated"
+
+
+def test_cloud_startup_requires_token_audiences(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "cloud")
+    monkeypatch.delenv("HUMAN_TOKEN_AUDIENCES", raising=False)
+    with pytest.raises(RuntimeError, match="HUMAN_TOKEN_AUDIENCES"):
+        with TestClient(main.app):
+            pass
+
+
+def test_cloud_user_with_google_token_can_chat(
+    cloud_client, monkeypatch, google_tokens, fake_action_service
+):
+    args = {"complaint_type": "pothole", "location": "5th Ave", "details": "Deep"}
+    install(
+        monkeypatch,
+        ScriptedModel({"route": "proposal"}, tool_call=("propose_mock_ticket", args)),
+    )
+    response = chat(
+        cloud_client, "Report a pothole", headers=google_user(google_tokens)
+    )
+    assert response.status_code == 200
+    assert fake_action_service.requests[0]["requester_subject"] == CLOUD_USER
+
+
+def test_cloud_user_token_stripped_by_cloud_run_is_accepted(
+    cloud_client, monkeypatch, google_tokens
+):
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+    token = google_tokens.stripped(google_tokens.user(CLOUD_USER, HUMAN_AUD))
+    response = chat(cloud_client, "help", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+
+
+def test_cloud_rejects_unlisted_users_and_wrong_tokens(cloud_client, google_tokens):
+    other = chat(cloud_client, "hi", headers=google_user(google_tokens, sub="9" * 21))
+    assert (other.status_code, other.json()["error"]) == (403, "user_not_allowed")
+    wrong_aud = chat(
+        cloud_client, "hi", headers=google_user(google_tokens, aud="https://x.run.app")
+    )
+    assert (wrong_aud.status_code, wrong_aud.json()["error"]) == (401, "invalid_token")
+    service_account = google_tokens.service(
+        "civic-agent@demo-project.iam.gserviceaccount.com", HUMAN_AUD
+    )
+    as_service = chat(
+        cloud_client, "hi", headers={"Authorization": f"Bearer {service_account}"}
+    )
+    assert as_service.status_code == 401
 
 
 def test_startup_fails_when_local_bypass_runs_on_cloud_run(monkeypatch):

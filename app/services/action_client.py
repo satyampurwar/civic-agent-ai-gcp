@@ -1,9 +1,10 @@
 """Calls the action service's proposal endpoint as the agent's machine identity.
 
 The agent can only create pending proposals. It never holds a human token,
-so it cannot approve, reject or create tickets. Outside APP_ENV=local there is
-no machine credential yet (Google ID tokens arrive with the Cloud Run
-deployment), so every call fails closed.
+so it cannot approve, reject or create tickets. With
+SERVICE_AUTH=google_id_token the credential is a Google ID token for the
+service URL; otherwise only APP_ENV=local mints one, and every other call
+fails closed.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from app.services import service_auth
 from approvals.auth import mint_local_token
 
 ACTION_TIMEOUT_S = 10.0
@@ -34,6 +36,15 @@ def _machine_token() -> str:
     return mint_local_token(secret, "machine", subject)
 
 
+async def _bearer(base_url: str) -> str:
+    if service_auth.enabled():
+        try:
+            return await service_auth.id_token(service_auth.audience_for(base_url))
+        except Exception as exc:
+            raise ActionCallError("action_auth_unavailable") from exc
+    return _machine_token()
+
+
 async def create_proposal(
     requester: str, idempotency_key: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -41,7 +52,7 @@ async def create_proposal(
     base_url = os.environ.get("ACTION_SERVICE_URL")
     if not base_url:
         raise ActionCallError("action_service_unavailable")
-    headers = {"Authorization": f"Bearer {_machine_token()}"}
+    headers = {"Authorization": f"Bearer {await _bearer(base_url)}"}
     body = {
         "requester_subject": requester,
         "idempotency_key": idempotency_key,

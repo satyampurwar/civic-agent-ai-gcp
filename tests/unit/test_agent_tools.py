@@ -209,6 +209,42 @@ def test_missing_machine_credential_fails_closed(monkeypatch, fake_action_servic
     assert fake_action_service.requests == []
 
 
+def test_cloud_service_auth_sends_an_id_token_for_the_service_origin(
+    monkeypatch, fake_action_service
+):
+    from app.services import service_auth
+
+    audiences = []
+    monkeypatch.setenv("SERVICE_AUTH", "google_id_token")
+    monkeypatch.setenv("ACTION_SERVICE_URL", "https://civic-action-x.a.run.app/")
+    monkeypatch.setattr(
+        service_auth, "_fetch", lambda aud: audiences.append(aud) or "google-id-token"
+    )
+    assert propose("pothole", "5th Ave", "Deep")["status"] == "pending_human_approval"
+    assert audiences == ["https://civic-action-x.a.run.app"]
+    assert fake_action_service.requests[0]["authorization"] == "Bearer google-id-token"
+
+
+def test_cloud_service_auth_failure_fails_closed(monkeypatch, fake_action_service):
+    from app.services import service_auth
+
+    def no_metadata(aud):
+        raise RuntimeError("no metadata server")
+
+    monkeypatch.setenv("SERVICE_AUTH", "google_id_token")
+    monkeypatch.setattr(service_auth, "_fetch", no_metadata)
+    assert propose("pothole", "5th Ave", "Deep")["message"] == "action_auth_unavailable"
+    assert fake_action_service.requests == []
+
+
+def test_unknown_service_auth_mode_is_refused(monkeypatch):
+    from app.services import service_auth
+
+    monkeypatch.setenv("SERVICE_AUTH", "api_key")
+    with pytest.raises(RuntimeError, match="SERVICE_AUTH"):
+        service_auth.enabled()
+
+
 def test_local_machine_token_is_verifiable_only_as_machine(monkeypatch):
     from approvals.auth import load_auth_config, verify_human, verify_machine
 

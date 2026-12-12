@@ -27,6 +27,17 @@ ENV = {
     "ACTION_MACHINE_SUBJECTS": "local-test-agent",
     "ACTION_APPROVER_SUBJECTS": "local-test-approver, local-test-approver-b",
 }
+ACTION_URL = "https://civic-action-test.a.run.app"
+HUMAN_AUD = "human-client.apps.googleusercontent.com"
+AGENT_SA = "civic-agent@demo-project.iam.gserviceaccount.com"
+APPROVER_SUB = "200000000000000000001"
+CLOUD_ENV = {
+    "APP_ENV": "cloud",
+    "ACTION_MACHINE_SUBJECTS": AGENT_SA,
+    "ACTION_APPROVER_SUBJECTS": APPROVER_SUB,
+    "ACTION_TOKEN_AUDIENCE": ACTION_URL,
+    "HUMAN_TOKEN_AUDIENCES": HUMAN_AUD,
+}
 
 
 def bearer(token: str) -> str:
@@ -59,11 +70,132 @@ def test_config_rejects_unsafe_settings(override):
         load_auth_config(ENV | override)
 
 
-def test_cloud_mode_needs_no_local_secrets_and_fails_closed():
-    config = load_auth_config({"APP_ENV": "cloud"})
+@pytest.mark.parametrize("missing", ["ACTION_TOKEN_AUDIENCE", "HUMAN_TOKEN_AUDIENCES"])
+def test_cloud_mode_requires_audiences(missing):
+    with pytest.raises(RuntimeError, match="requires"):
+        load_auth_config({k: v for k, v in CLOUD_ENV.items() if k != missing})
+
+
+def test_cloud_mode_rejects_local_tokens(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
     token = mint_local_token(MACHINE_SECRET, "machine", "local-test-agent")
-    assert code_of(verify_machine, config, bearer(token)) == (401, "unauthenticated")
-    assert code_of(verify_human, config, bearer(token)) == (401, "unauthenticated")
+    assert code_of(verify_machine, config, bearer(token)) == (401, "invalid_token")
+    assert code_of(verify_human, config, bearer(token)) == (401, "invalid_token")
+
+
+def test_cloud_tokens_map_to_principals(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    agent = verify_machine(config, bearer(google_tokens.service(AGENT_SA, ACTION_URL)))
+    assert (agent.subject, agent.kind) == (AGENT_SA, "machine")
+    person = verify_human(config, bearer(google_tokens.user(APPROVER_SUB, HUMAN_AUD)))
+    assert (person.subject, person.kind) == (APPROVER_SUB, "human")
+
+
+def test_cloud_token_kinds_are_not_interchangeable(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    machine = bearer(google_tokens.service(AGENT_SA, ACTION_URL))
+    human = bearer(google_tokens.user(APPROVER_SUB, HUMAN_AUD))
+    assert code_of(verify_human, config, machine) == (403, "human_required")
+    assert code_of(verify_machine, config, human) == (403, "machine_required")
+
+
+def test_cloud_service_account_cannot_act_as_human(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    token = bearer(google_tokens.service(AGENT_SA, HUMAN_AUD))
+    assert code_of(verify_human, config, token) == (401, "invalid_token")
+
+
+def test_cloud_machine_must_be_allowlisted(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    other = "civic-ingest@demo-project.iam.gserviceaccount.com"
+    token = bearer(google_tokens.service(other, ACTION_URL))
+    assert code_of(verify_machine, config, token) == (403, "caller_not_allowed")
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"aud": "https://other-service.a.run.app"},
+        {"email_verified": False},
+        {"email_verified": None},
+        {"email": "person@example.com"},
+        {"iss": "https://securetoken.google.com/demo"},
+        {"exp": int(time.time()) - 600},
+    ],
+)
+def test_cloud_bad_machine_claims_are_rejected(google_tokens, claims):
+    config = load_auth_config(CLOUD_ENV)
+    base = {
+        "aud": ACTION_URL,
+        "email": AGENT_SA,
+        "email_verified": True,
+        "sub": "1" * 21,
+    }
+    token = bearer(google_tokens.mint(**(base | claims)))
+    assert code_of(verify_machine, config, token) == (401, "invalid_token")
+
+
+def test_cloud_accepts_user_tokens_stripped_by_cloud_run(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    stripped = google_tokens.stripped(google_tokens.user(APPROVER_SUB, HUMAN_AUD))
+    assert verify_human(config, bearer(stripped)).subject == APPROVER_SUB
+    assert code_of(verify_machine, config, bearer(stripped)) == (
+        403,
+        "machine_required",
+    )
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"aud": "https://civic-action-test.a.run.app"},
+        {"iss": "https://securetoken.google.com/demo"},
+        {"exp": int(time.time()) - 600},
+        {"exp": None},
+        {"email_verified": False},
+        {"email": "civic-agent@demo-project.iam.gserviceaccount.com"},
+        {"sub": "bad subject!"},
+    ],
+)
+def test_cloud_bad_stripped_user_claims_are_rejected(google_tokens, claims):
+    config = load_auth_config(CLOUD_ENV)
+    base = {
+        "aud": HUMAN_AUD,
+        "sub": APPROVER_SUB,
+        "email": "person@example.com",
+        "email_verified": True,
+    }
+    token = google_tokens.stripped(google_tokens.mint(**(base | claims)))
+    assert code_of(verify_human, config, bearer(token)) == (401, "invalid_token")
+
+
+@pytest.mark.parametrize("signature", ["", "SIGNATURE_REMOVED", "c2lnbmF0dXJl"])
+def test_cloud_other_unverifiable_signatures_are_rejected(google_tokens, signature):
+    config = load_auth_config(CLOUD_ENV)
+    header, payload, _ = google_tokens.user(APPROVER_SUB, HUMAN_AUD).split(".")
+    token = bearer(f"{header}.{payload}.{signature}")
+    assert code_of(verify_human, config, token) == (401, "invalid_token")
+
+
+def test_cloud_stripped_service_account_tokens_are_never_machines(google_tokens):
+    config = load_auth_config(CLOUD_ENV)
+    token = google_tokens.stripped(google_tokens.service(AGENT_SA, ACTION_URL))
+    assert code_of(verify_machine, config, bearer(token)) == (401, "invalid_token")
+
+
+def test_cloud_rejects_tokens_signed_by_another_key(google_tokens):
+    from conftest import GoogleTokens
+
+    config = load_auth_config(CLOUD_ENV)
+    forged = bearer(
+        google_tokens.mint(
+            signer=GoogleTokens(key_id=google_tokens.key_id).signer,
+            sub=APPROVER_SUB,
+            aud=HUMAN_AUD,
+            email="person@example.com",
+        )
+    )
+    assert code_of(verify_human, config, forged) == (401, "invalid_token")
 
 
 def test_valid_tokens_map_to_principals():

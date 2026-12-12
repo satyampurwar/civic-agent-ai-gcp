@@ -1,9 +1,10 @@
 """CivicAgent HTTP API: POST /chat and GET /healthz.
 
 Sessions are in memory unless SESSION_BACKEND=firestore selects the Firestore
-`sessions` database. Verified user identity (Identity Platform) arrives with
-the Cloud Run phases; until then every /chat call outside APP_ENV=local is
-rejected.
+`sessions` database. In APP_ENV=cloud a caller must present a Google ID token
+for one of HUMAN_TOKEN_AUDIENCES whose `sub` is in CHAT_USER_SUBJECTS, an
+interim identity until Identity Platform (Phase 8). Cloud Run IAM verifies the
+token and strips its signature; see `approvals.auth.human_subject`.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.nodes import MAX_MESSAGE_CHARS
+from approvals.auth import human_subject
 
 logger = logging.getLogger("civic.api")
 
@@ -88,6 +90,12 @@ def check_environment() -> str:
     return env
 
 
+def _csv(name: str) -> frozenset[str]:
+    return frozenset(
+        s.strip() for s in os.environ.get(name, "").split(",") if s.strip()
+    )
+
+
 def session_service() -> BaseSessionService:
     """In-memory by default; SESSION_BACKEND=firestore uses the sessions database."""
     backend = os.environ.get("SESSION_BACKEND", "memory")
@@ -109,6 +117,10 @@ def session_service() -> BaseSessionService:
 @contextlib.asynccontextmanager
 async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     api.state.app_env = check_environment()
+    api.state.chat_audiences = _csv("HUMAN_TOKEN_AUDIENCES")
+    api.state.chat_subjects = _csv("CHAT_USER_SUBJECTS")
+    if api.state.app_env == "cloud" and not api.state.chat_audiences:
+        raise RuntimeError("APP_ENV=cloud requires HUMAN_TOKEN_AUDIENCES")
     from app.agent import app as adk_app
 
     api.state.runner = Runner(app=adk_app, session_service=session_service())
@@ -174,12 +186,25 @@ async def handle_http_error(request: Request, exc: StarletteHTTPException):
 
 
 def current_subject(
-    request: Request, x_test_user: str | None = Header(default=None)
+    request: Request,
+    x_test_user: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> str:
-    """Local test identities only; cloud requests fail closed until IdP verification exists."""
-    if request.app.state.app_env == "local" and x_test_user in LOCAL_TEST_SUBJECTS:
-        return x_test_user
-    raise ApiError(401, "unauthenticated")
+    """Local: X-Test-User. Cloud: a Google ID token from an allowlisted user `sub`."""
+    state = request.app.state
+    if state.app_env == "local":
+        if x_test_user in LOCAL_TEST_SUBJECTS:
+            return x_test_user
+        raise ApiError(401, "unauthenticated")
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise ApiError(401, "unauthenticated")
+    subject = human_subject(token.strip(), state.chat_audiences)
+    if subject is None:
+        raise ApiError(401, "invalid_token")
+    if subject not in state.chat_subjects:
+        raise ApiError(403, "user_not_allowed")
+    return subject
 
 
 @app.get("/healthz")
@@ -276,4 +301,5 @@ async def chat(
 if __name__ == "__main__":
     import uvicorn
 
+    logging.basicConfig(level=logging.INFO)
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))

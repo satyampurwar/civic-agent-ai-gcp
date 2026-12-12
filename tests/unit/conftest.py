@@ -166,6 +166,70 @@ def fake_action_service(monkeypatch):
     return fake
 
 
+@pytest.fixture(autouse=True)
+def no_service_auth(monkeypatch):
+    monkeypatch.delenv("SERVICE_AUTH", raising=False)
+
+
+class GoogleTokens:
+    """RS256 tokens shaped like Google's, signed by a throwaway test key."""
+
+    def __init__(self, key_id: str = "unit-test-key"):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from google.auth import crypt
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_pem = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        self.public_pem = key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        self.key_id = key_id
+        self.signer = crypt.RSASigner.from_string(private_pem, key_id=key_id)
+
+    def mint(self, signer=None, **claims) -> str:
+        import time
+
+        from google.auth import jwt as google_jwt
+
+        now = int(time.time())
+        payload = {"iss": "https://accounts.google.com", "iat": now, "exp": now + 300}
+        payload.update(claims)
+        payload = {k: v for k, v in payload.items() if v is not None}
+        return google_jwt.encode(signer or self.signer, payload).decode()
+
+    def user(self, sub: str, aud: str, email: str = "person@example.com") -> str:
+        return self.mint(sub=sub, aud=aud, email=email, email_verified=True)
+
+    def service(self, email: str, aud: str, verified: bool = True) -> str:
+        return self.mint(sub="1" * 21, aud=aud, email=email, email_verified=verified)
+
+    @staticmethod
+    def stripped(token: str) -> str:
+        """The token as Cloud Run forwards a verified user-account token."""
+        header, payload, _ = token.split(".")
+        return f"{header}.{payload}.SIGNATURE_REMOVED_BY_GOOGLE"
+
+
+@pytest.fixture
+def google_tokens(monkeypatch):
+    """Google ID-token verification against a local test key, no network."""
+    import google.oauth2.id_token
+
+    tokens = GoogleTokens()
+    monkeypatch.setattr(
+        google.oauth2.id_token,
+        "_fetch_certs",
+        lambda request, url: {tokens.key_id: tokens.public_pem},
+    )
+    return tokens
+
+
 @pytest.fixture
 def knowledge_backend(monkeypatch):
     """Replace retrieval and answer generation; returns the questions searched."""

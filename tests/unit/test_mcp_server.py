@@ -11,6 +11,8 @@ from mcp.server.mcpserver import MCPServer
 from app.services import mcp_client
 from app.services.mcp_client import McpCallError
 
+REAL_CALL_TOOL = mcp_client.call_tool
+
 
 def call(server, name, arguments):
     async def go():
@@ -167,6 +169,37 @@ def test_client_requires_server_to_list_the_tool(mcp_in_process):
     with pytest.raises(McpCallError) as err:
         asyncio.run(mcp_client.call_tool("lookup_request", {"request_id": "1"}, other))
     assert err.value.code == "tool_unavailable"
+
+
+def test_client_sends_an_id_token_for_the_mcp_origin(monkeypatch):
+    import httpx2
+    from mcp.shared import _httpx_utils
+
+    from app.services import service_auth
+
+    seen = []
+
+    def deny(request: httpx2.Request) -> httpx2.Response:
+        seen.append((str(request.url), request.headers.get("Authorization")))
+        return httpx2.Response(403, text="Forbidden")
+
+    monkeypatch.setenv("SERVICE_AUTH", "google_id_token")
+    monkeypatch.setenv("MCP_URL", "https://civic-mcp-x.a.run.app/mcp")
+    monkeypatch.setattr(service_auth, "_fetch", lambda aud: f"token-for:{aud}")
+    monkeypatch.setattr(
+        _httpx_utils,
+        "create_mcp_http_client",
+        lambda headers=None: httpx2.AsyncClient(
+            headers=headers, transport=httpx2.MockTransport(deny)
+        ),
+    )
+    with pytest.raises(McpCallError) as err:
+        asyncio.run(REAL_CALL_TOOL("lookup_request", {"request_id": "123"}))
+    assert err.value.code == "unavailable"
+    assert seen[0] == (
+        "https://civic-mcp-x.a.run.app/mcp",
+        "Bearer token-for:https://civic-mcp-x.a.run.app",
+    )
 
 
 def test_client_reports_tool_errors(mcp_in_process):

@@ -1042,3 +1042,69 @@ Not done in 7A: MCP wrong-audience and tool-timeout cases in the cloud
 (unit-tested; a wrong-audience service-account token needs impersonation).
 
 Tests: 365 passed (331 unit, 34 emulator).
+
+## Phase 7B — event-driven ingestion (in progress; Steps 1–3 local-tested, 2026-12-12)
+
+Spec §11.3. A run starts only from `ingest/<run>/manifest.json` (uploaded
+last) in the raw bucket. No cloud resources were created or changed in
+Steps 1–3.
+
+### Code
+
+- `ingestion/load.py`: strict version 2 manifest (`run_id` = folder,
+  `snapshot_id`, `retrieved_at_utc`, SHA-256, bytes and record count per file;
+  unknown fields rejected). Data files are checked against the manifest
+  before use. Requests: load the verified bytes into
+  `raw.staging_<run_key>` (explicit schema, 0 bad records, 1-day expiry) →
+  MERGE into `curated.service_requests` on (snapshot_id, unique_key),
+  insert-only → check that every staged key is present → drop staging. Job IDs
+  `civic_ingest_<run_key>_a<attempt>_{load,merge,check}`; an existing job ID
+  is attached to, not rerun. Knowledge: Phase 3 transform, then one GET per
+  deterministic object ID before any embedding; identical data is skipped,
+  different data stops the run (`vector_conflict`), new vectors are capped
+  (`INGEST_MAX_NEW_VECTORS`, default 250) and read back after create.
+  Raw snapshot tables, the serving view and `ACTIVE_SNAPSHOT_ID` are never
+  touched. CLI: `python -m ingestion.load --manifest gs://… [--dry-run]`.
+- `ingestion/runs.py`: run ledger in the Firestore `ingestion` database,
+  key = SHA-256 of `gs://bucket/object#generation`; transactional claim with
+  a lease (`INGEST_LEASE_S`, default 900 s, longer than the 600 s request
+  timeout); only the current attempt can record an outcome.
+- `ingestion/process.py`: completed → 200 duplicate; quarantined → 200;
+  live lease → 429; permanent input error → QUARANTINED, 200; other errors →
+  FAILED, 500 (redelivered); attempts capped (`INGEST_MAX_ATTEMPTS`, 5), then
+  quarantined.
+- `ingestion/worker.py`: `POST /events` (CloudEvents binary mode). Non-finalized
+  types, malformed bodies and non-manifest objects → 200 ignored. The run is
+  done inside the request; no docs routes.
+- `ingestion/upsert.py`: `object_data` shared with the loader (same object IDs
+  as Phase 3).
+- `scripts/make_ingest_subset.py`: builds `data/ingest/<run>/` (gitignored)
+  from the local snapshot; `--corrupt` writes a bad checksum.
+
+### Local verification
+
+| Check | Result |
+|---|---|
+| Unit tests (fakes) | 33 passed |
+| Firestore emulator tests | 9 passed (duplicate, concurrent duplicate, expired lease, live lease, quarantine, transient retry, attempt cap, stale attempt, new generation) |
+| Full suite | 407 passed (364 unit, 43 emulator) |
+| `subset-001` dry run against the live collection (owner ADC, read-only GETs) | 500 rows, 20 articles → 20 chunks; 20 existing with identical data, 0 missing |
+| `subset-bad` | `checksum_mismatch: requests.csv` |
+| BigQuery dry run of MERGE and check SQL | Valid; 8,558,010 and 3,441,850 bytes processed (raw table as stand-in staging) |
+| Container `phase7b-1` (Firestore emulator, ADC mounted read-only) | ignored / quarantined `missing_file` / replay quarantined with one run / malformed ignored |
+| Push | `civic-services:phase7b-1`, digest `sha256:e3f98270…` |
+
+### Checked in the docs before deploying
+
+- Internal ingress admits Eventarc in the same project (default `run.app` URL).
+- The trigger must be in the bucket's region (us-central1); the destination
+  path can be set (`/events`).
+- Eventarc's Pub/Sub subscription has a 10 s ack deadline by default (max
+  600 s); without raising it, a run longer than 10 s is redelivered while in
+  progress (answered 429 by the lease).
+- Retries: exponential backoff 10–600 s, message retention 24 h.
+
+### Next (owner)
+
+Deploy the worker (Console), IAM grants (approval), trigger and ack deadline,
+manifest-last upload, cloud verification.

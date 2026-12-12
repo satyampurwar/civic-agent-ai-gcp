@@ -17,7 +17,7 @@ credit balance, expiry, account email) belong in gitignored
 | 4 | ADK orchestration | **Complete (local-tested)** | 2026-12-10 | `6ae8a63`, `307aad3` |
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
-| 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. 7B (event ingestion) not started | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
+| 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. 7B (event ingestion) in progress: loader, worker and tests done locally; image `phase7b-1` pushed; deploy, IAM and trigger pending | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | Not started | — | — |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
 | 10 | Terraform and CI/CD | Not started | — | — |
@@ -52,7 +52,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | datastore.user with database conditions: civic-action → actions, civic-agent → sessions, civic-ingest → ingestion | Project IAM bindings (conditional) | — | 2026-12-11 | 6 | Active | — |
 | Token Creator for owner on `civic-agent`, `civic-action`, `civic-ingest`, `civic-mcp` | Temporary SA IAM bindings | — | 2026-12-11 | 6 | Removed after isolation check (verified: no SA-level bindings) | 2026-12-11 |
 | Synthetic smoke-test documents: proposal `0492152d…`, ticket `tkt-cc22df7e202697e31fb2`, 2 audit events, 1 idempotency key (actions); session `30e3999d…` with 1 event (sessions) | Firestore documents | us-central1 | 2026-12-11 | 6 | Kept as evidence | — |
-| `civic-images` (Docker, Standard, immutable tags, scanning off) | Artifact Registry repository | us-central1 | 2026-12-12 | 7 | Active; images `civic-services:phase7a-1` … `phase7a-4` (only `phase7a-4` deployed) | — |
+| `civic-images` (Docker, Standard, immutable tags, scanning off) | Artifact Registry repository | us-central1 | 2026-12-12 | 7 | Active; images `civic-services:phase7a-1` … `phase7a-4` (only `phase7a-4` deployed) and `phase7b-1` (ingestion worker, pushed 2026-12-12, not deployed) | — |
 | `civic-mcp`, `civic-action`, `civic-agent` (require authentication, min 0 / max 1, request-based billing, 512 MiB / 512 MiB / 1 GiB) | Cloud Run services | us-central1 | 2026-12-12 | 7 | Active, image `phase7a-4` | — |
 | run.invoker: civic-agent on `civic-mcp` and `civic-action`; approver Google account on `civic-action` | Cloud Run service IAM | — | 2026-12-12 | 7 | Active | — |
 | `civic-agent-bq-probe` (image `phase7a-4`, SA civic-agent, 3 capped queries) | Temporary Cloud Run job | us-central1 | 2026-12-12 | 7 | Deleted after one execution | 2026-12-12 |
@@ -73,6 +73,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-11 | Phase 5 Steps 4–5 (MCP Inspector: 4 BigQuery queries; ADK Web: 1 lookup query plus 1 router call; rejected calls ran no query; no new resources) | not yet reported (expected $0.00: 5 queries at the 10 MiB minimum, about 50 MiB, within the free tier) | — | — | Query count from the Inspector log and ADK event; bytes billed not checked in Job history |
 | 2026-12-11 | Phase 6 (3 Firestore named databases, no free tier; isolation check: 3 probe write/read/delete sets plus 9 denied calls; smoke test: a few dozen reads and writes; no model calls) | not yet reported (expected < $0.01 at $0.09 per 100k writes, $0.03 per 100k reads) | — | — | Operation count from the scripts; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7A (Artifact Registry: one 187 MB compressed image plus small rebuild layers; 3 Cloud Run services at min 0, a few minutes of request time; about 15 `/chat` turns with flash-lite calls; about 10 BigQuery queries at the 10 MiB minimum; one probe job execution; a few hundred Firestore operations) | not yet reported (expected < $0.05; Cloud Run and BigQuery within free tiers, registry storage under the 0.5 GB free allowance) | — | — | Service logs and script output; check Billing → Reports after 24 h |
+| 2026-12-12 | Phase 7B Steps 1–3 (two BigQuery dry runs, not billed; about 40 Agent Retrieval GETs; 1 Cloud Storage metadata read; image `phase7b-1`, only changed layers pushed; no new resources, no embeddings) | not yet reported (expected < $0.01) | — | — | Script output; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
 Console, pending confirmation); pause and review at $25 gross usage.
@@ -214,6 +215,26 @@ Fixed on the way (each found by a cloud check):
   a unit test checks that the image copies every imported package.
 - Cloud Run reserves `/healthz`; the script probes `/` instead.
 
+## Phase 7B — event-driven ingestion (in progress)
+
+Steps 1–3 (code, local tests, image) done on 2026-12-12; details in
+`docs/build-log.md`. No cloud resources created or changed.
+
+| Check | Result |
+|---|---|
+| Unit tests (`tests/unit/test_ingest_load.py`, fakes for Storage, BigQuery, Agent Retrieval) | 33 passed: first run, re-run with 0 inserts and 0 embeddings, conflict and cap stop before any load, 9 bad-manifest cases, path allowlist, CSV checks, SQL scope, job reuse on 409, worker routing |
+| Emulator tests (`tests/emulator/test_ingest_worker.py`) | 9 passed: duplicate, concurrent duplicate (one run, one 429), expired lease reclaimed as attempt 2, live lease → 429, bad checksum quarantined once, transient failure retried, attempt cap, stale attempt cannot finish, new manifest generation is a new run |
+| Full suite | 407 passed (364 unit, 43 emulator); ruff check and format clean |
+| Subset `subset-001` (500 rows, 20 articles, snapshot `877446e7a20d8294`) read-only dry run against the live collection | 20 chunks, 20 vectors already present with identical data, 0 missing (no embeddings needed); corrupt variant → `checksum_mismatch` |
+| MERGE and check SQL, BigQuery dry run (raw table as stand-in staging) | Both valid; 8.6 MB and 3.4 MB processed, under the 100 MB cap |
+| Container `phase7b-1` locally (Firestore emulator, owner ADC read-only) | Non-manifest → ignored; missing manifest in the real bucket → quarantined `missing_file`; replay → quarantined without a second run; malformed body → ignored |
+| Image push | `civic-services:phase7b-1` in `civic-images` |
+
+Docs checked before deploying: Eventarc reaches internal-ingress services in
+the same project; the bucket (us-central1) and trigger must share a region;
+the Eventarc subscription's ack deadline defaults to 10 s (raise to 600 s);
+retries back off 10–600 s for 24 h.
+
 ## Phase 0 — tools and scaffold
 
 **Scope:** local repository only; no cloud calls (scaffold generated with
@@ -272,8 +293,19 @@ base agent can be inspected ✅.
 - [x] Phase 2: `scripts/download_data.py` written and live-tested
 - [ ] Phase 9: create `evals/cases.jsonl` (referenced by the spec, not in the repo);
       compare `APPROX_QUANTILES` medians with a tolerance
-- [ ] Phase 7: ingestion must skip GCS folder placeholder objects; grant
-      `civic-ingest` object create on the bucket when automated uploads start
+- [x] Phase 7: ingestion skips GCS folder placeholders (only
+      `ingest/<run>/manifest.json` starts a run) (2026-12-12)
+- [ ] Phase 7: grant `civic-ingest` object create on the bucket when automated uploads start
+- [ ] Phase 7B Step 4: owner deploys `civic-ingest-worker` (image `phase7b-1`,
+      args `-m ingestion.worker`, SA civic-ingest, ingress internal, require auth,
+      min 0 / max 1, 1 GiB, timeout 600 s)
+- [ ] Phase 7B Step 5 (IAM, owner approval): eventReceiver for civic-eventarc,
+      pubsub.publisher for the Storage service agent, run.invoker for
+      civic-eventarc on the worker
+- [ ] Phase 7B Step 6: Eventarc trigger in us-central1 with path `/events`;
+      raise its subscription ack deadline to 600 s
+- [ ] Phase 7B Steps 7–9: upload `subset-001` manifest last; verify 0 rows,
+      0 vectors, replay, re-upload and `subset-bad`; ADR 0006
 - [x] Phase 3: services content is from 2013–2019; code appends a freshness note to every answer
 - [ ] Phase 9: calibrate a retrieval score threshold (unanswerable top-1 up to 0.706 vs
       answerable from 0.748); use an independent judge or human spot checks for

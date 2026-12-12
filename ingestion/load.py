@@ -440,7 +440,11 @@ class BigQueryWarehouse:
         return self._run(
             job_id,
             lambda: self.client.query(
-                sql, job_config=config, job_id=job_id, location=self.location
+                sql,
+                job_config=config,
+                job_id=job_id,
+                location=self.location,
+                job_retry=None,
             ),
         )
 

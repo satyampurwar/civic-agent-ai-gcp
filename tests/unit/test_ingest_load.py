@@ -193,7 +193,8 @@ def test_warehouse_reuses_an_existing_job_on_conflict():
     job = SimpleNamespace(result=lambda timeout: [], num_dml_affected_rows=3)
     seen = []
 
-    def query(sql, job_config, job_id, location):
+    def query(sql, job_config, job_id, location, job_retry):
+        assert job_retry is None
         seen.append((job_id, job_config.maximum_bytes_billed))
         raise Conflict("exists")
 

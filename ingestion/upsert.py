@@ -51,6 +51,15 @@ def object_id(data: dict) -> str:
     return "c-" + hashlib.sha256(material.encode()).hexdigest()[:40]
 
 
+def object_data(chunk: dict, model: str, dim: int) -> dict:
+    data = {
+        k: chunk[k]
+        for k in DATA_FIELDS
+        if k not in ("embedding_model", "embedding_dim")
+    }
+    return data | {"embedding_model": model, "embedding_dim": dim}
+
+
 def build_objects(
     chunks: list[dict], embeddings: list[dict], dim: int
 ) -> list[tuple[str, dict]]:
@@ -65,12 +74,7 @@ def build_objects(
             raise UpsertError(f"no embedding for {chunk['chunk_id']}")
         if emb["content_hash"] != chunk["content_hash"] or emb["embedding_dim"] != dim:
             raise UpsertError(f"stale embedding for {chunk['chunk_id']}")
-        data = {
-            k: chunk[k]
-            for k in DATA_FIELDS
-            if k not in ("embedding_model", "embedding_dim")
-        }
-        data |= {"embedding_model": emb["embedding_model"], "embedding_dim": dim}
+        data = object_data(chunk, emb["embedding_model"], dim)
         oid = object_id(data)
         if oid in seen:
             raise UpsertError(f"object ID collision for {chunk['chunk_id']}")

@@ -1,0 +1,17 @@
+# Allowlist: only what the Dockerfile copies.
+*
+!pyproject.toml
+!uv.lock
+!app/
+!approvals/
+!mcp_server/
+!ingestion/
+
+**/.adk
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.json
+**/*.pem
+**/*.key

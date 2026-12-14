@@ -1,25 +1,32 @@
-"""End-to-end checks against the deployed civic-agent, civic-mcp and civic-action.
+"""End-to-end checks: API Gateway, civic-agent, civic-mcp and civic-action.
 
-Uses Google-account ID tokens from gcloud: the requester is the active gcloud
-account, the approver is `--approver` (signed in with
-`gcloud auth login <approver> --no-activate`). Tokens are never printed.
-Creates one synthetic mock proposal and approves it; prints each check and
-exits 1 on any mismatch.
+Chat goes through API Gateway as two Identity Platform email/password users
+(`--user-a`, `--user-b`); their passwords and the web API key are read from
+CIVIC_USER_A_PASSWORD, CIVIC_USER_B_PASSWORD and IDENTITY_PLATFORM_API_KEY or
+prompted for. Direct Cloud Run calls use Google-account ID tokens from gcloud:
+the active account (owner) and `--approver` (signed in with
+`gcloud auth login <approver> --no-activate`). Tokens, passwords and the key
+are never printed. Creates one synthetic mock proposal and approves it; prints
+each check and exits 1 on any mismatch.
 
     uv run --system-certs python scripts/verify_cloud_run.py \
-        --suffix <PROJECT_NUMBER>.us-central1.run.app --approver <APPROVER_EMAIL>
+        --suffix <PROJECT_NUMBER>.us-central1.run.app --approver <APPROVER_EMAIL> \
+        --gateway <GATEWAY_HOST> --user-a <USER_A_EMAIL> --user-b <USER_B_EMAIL>
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import os
 import subprocess
 import sys
 
 import httpx
 
 TIMEOUT_S = 60.0
+SIGN_IN_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"
 results: list[tuple[str, str, bool]] = []
 
 
@@ -30,6 +37,24 @@ def token(account: str | None = None) -> str:
     return subprocess.run(
         cmd, check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def secret(env_name: str, prompt: str) -> str:
+    return os.environ.get(env_name) or getpass.getpass(f"{prompt}: ")
+
+
+def identity_platform_token(
+    client: httpx.Client, api_key: str, email: str, password: str
+) -> str:
+    response = client.post(
+        SIGN_IN_URL,
+        params={"key": api_key},
+        json={"email": email, "password": password, "returnSecureToken": True},
+    )
+    if response.status_code != 200:
+        code = (response.json().get("error") or {}).get("message", "unknown")
+        raise SystemExit(f"Identity Platform sign-in failed: {code}")
+    return response.json()["idToken"]
 
 
 def iam_members(service: str, region: str) -> set[str]:
@@ -73,7 +98,9 @@ def check(name: str, response: httpx.Response, status: int, error: str | None = 
     return body if isinstance(body, dict) else {}
 
 
-def chat(client: httpx.Client, url: str, tok: str, message: str, session_id=None):
+def chat(
+    client: httpx.Client, url: str, tok: str | None, message: str, session_id=None
+):
     body = {"message": message} | ({"session_id": session_id} if session_id else {})
     return client.post(f"{url}/chat", json=body, headers=auth(tok))
 
@@ -84,19 +111,57 @@ def main() -> int:
         "--suffix", required=True, help="<PROJECT_NUMBER>.<REGION>.run.app"
     )
     parser.add_argument("--approver", required=True)
+    parser.add_argument("--gateway", required=True, help="<GATEWAY_HOST>")
+    parser.add_argument("--user-a", required=True)
+    parser.add_argument("--user-b", required=True)
     parser.add_argument("--region", default="us-central1")
     args = parser.parse_args()
     agent, mcp, action = (
         f"https://civic-{name}-{args.suffix}" for name in ("agent", "mcp", "action")
     )
+    gateway = f"https://{args.gateway}"
     owner, approver = token(), token(args.approver)
+    api_key = secret("IDENTITY_PLATFORM_API_KEY", "Identity Platform web API key")
+    password_a = secret("CIVIC_USER_A_PASSWORD", "password for --user-a")
+    password_b = secret("CIVIC_USER_B_PASSWORD", "password for --user-b")
 
     for name in ("agent", "mcp", "action"):
         members = iam_members(f"civic-{name}", args.region)
         public = sorted(members & {"allUsers", "allAuthenticatedUsers"})
         expect(f"{name}: no public invoker", str(public), not public)
+    agent_invokers = sorted(
+        m for m in iam_members("civic-agent", args.region) if "civic-gateway@" in m
+    )
+    expect(
+        "agent: gateway service account is an invoker",
+        str(len(agent_invokers)),
+        len(agent_invokers) == 1,
+    )
 
     with httpx.Client(timeout=TIMEOUT_S) as client:
+        user_a = identity_platform_token(client, api_key, args.user_a, password_a)
+        user_b = identity_platform_token(client, api_key, args.user_b, password_b)
+
+        check("gateway: no token is refused", chat(client, gateway, None, "hi"), 401)
+        check(
+            "gateway: invalid token is refused",
+            chat(client, gateway, user_a[:-8] + "AAAAAAAA", "hi"),
+            401,
+        )
+        direct_user = client.post(
+            f"{agent}/chat", json={"message": "hi"}, headers=auth(user_a)
+        )
+        expect(
+            "agent: direct call with a user token is refused by IAM",
+            str(direct_user.status_code),
+            direct_user.status_code in (401, 403),
+        )
+        check(
+            "agent: direct call by an invoker without the gateway is refused",
+            chat(client, agent, owner, "hi"),
+            403,
+            "gateway_required",
+        )
         # Cloud Run reserves /healthz at the front end, so probe / instead.
         for name, url in (("agent", agent), ("mcp", mcp), ("action", action)):
             check(f"{name}: no token is refused by IAM", client.get(f"{url}/"), 403)
@@ -132,7 +197,7 @@ def main() -> int:
 
         knowledge = check(
             "agent: knowledge answer",
-            chat(client, agent, owner, "What is the minimum hot water temperature?"),
+            chat(client, gateway, user_a, "What is the minimum hot water temperature?"),
             200,
         )
         citations = len(knowledge.get("citations", []))
@@ -146,8 +211,8 @@ def main() -> int:
             "agent: same Firestore session, second turn",
             chat(
                 client,
-                agent,
-                owner,
+                gateway,
+                user_a,
                 "And what about heat during the day?",
                 knowledge.get("session_id"),
             ),
@@ -155,10 +220,19 @@ def main() -> int:
         )
         same = follow_up.get("session_id") == knowledge.get("session_id")
         expect("agent: second turn reused the session", f"same_session={same}", same)
+        check(
+            "agent: another user cannot use the session",
+            chat(client, gateway, user_b, "Continue", knowledge.get("session_id")),
+            404,
+            "session_not_found",
+        )
         lookup = check(
             "agent: request lookup through civic-mcp",
             chat(
-                client, agent, owner, "What is the status of service request 63577994?"
+                client,
+                gateway,
+                user_a,
+                "What is the status of service request 63577994?",
             ),
             200,
         )
@@ -171,8 +245,8 @@ def main() -> int:
             "agent: analytics through the serving view",
             chat(
                 client,
-                agent,
-                owner,
+                gateway,
+                user_a,
                 "How many noise complaints were there per borough?",
             ),
             200,
@@ -187,8 +261,8 @@ def main() -> int:
             "agent: mock ticket proposal via civic-action",
             chat(
                 client,
-                agent,
-                owner,
+                gateway,
+                user_a,
                 "Please file a ticket: synthetic test pothole at 5th Ave and "
                 "23rd St, deep hole in the right lane.",
             ),
@@ -202,9 +276,15 @@ def main() -> int:
         )
         if proposal_id:
             url = f"{action}/proposals/{proposal_id}"
-            view = check(
-                "action: requester reads proposal",
+            check(
+                "action: a non-requester, non-approver cannot read the proposal",
                 client.get(url, headers=auth(owner)),
+                404,
+                "not_found",
+            )
+            view = check(
+                "action: approver reads proposal",
+                client.get(url, headers=auth(approver)),
                 200,
             )
             decision = {
@@ -214,7 +294,7 @@ def main() -> int:
             }
             approve_url = f"{action}/approvals/{proposal_id}"
             check(
-                "action: requester cannot approve",
+                "action: owner (not an approver) cannot approve",
                 client.post(approve_url, json=decision, headers=auth(owner)),
                 403,
                 "not_approver",

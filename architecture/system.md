@@ -14,9 +14,10 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Read-only MCP server (`mcp_server/`) and lookup through MCP | cloud-tested (Phase 7A): private Cloud Run `civic-mcp`, called by the agent with per-call ID tokens |
 | Proposal specialist → action policy service (`approvals/`) | cloud-tested (Phase 7A): private Cloud Run `civic-action`; verified machine token from the agent, human approval by an allowlisted second account |
 | Firestore named databases `sessions`, `actions`, `ingestion` with database-scoped IAM | cloud-tested (Phase 6 isolation check under each identity) |
-| FastAPI `POST /chat` (`app/main.py`) | cloud-tested (Phase 7A): private Cloud Run `civic-agent`, Firestore sessions, Google-account ID tokens with a `sub` allowlist (interim until Identity Platform) |
+| FastAPI `POST /chat` (`app/main.py`) | cloud-tested (Phase 7A) as private Cloud Run `civic-agent` with Firestore sessions; gateway-only Identity Platform auth cloud-tested, per-user rate limit local-tested (Phase 8, ADR 0007) |
 | Event-driven ingestion (`ingestion/worker.py`, `load.py`, `runs.py`) | cloud-tested (Phase 7B): Eventarc trigger → private Cloud Run `civic-ingest-worker` as civic-ingest; manifest-last runs, leased run ledger in the `ingestion` database, duplicate and quarantine paths checked (ADR 0006) |
-| API Gateway, Identity Platform, frontend | planned (Phase 8) |
+| API Gateway `civic-gw` (`api/openapi.yaml`), Identity Platform email/password | cloud-tested (Phase 8): gateway-only civic-agent, two users, cross-user session 404, direct calls refused |
+| Local Next.js UI (`frontend/`) | local-tested build and route guards (Phase 8); never deployed |
 | Everything else | planned |
 
 Deployment and identity: ADR 0005. One image runs all three services; every
@@ -30,8 +31,8 @@ requires authentication.
 
 ```mermaid
 flowchart TD
-    U[Authenticated demo user] --> E[Private Cloud Run API / optional API Gateway]
-    E --> O[FastAPI + ADK supervisor]
+    U[Identity Platform user, local Next.js UI] --> E[API Gateway civic-gw: POST /chat only]
+    E -- civic-gateway ID token + forwarded user token --> O[Private Cloud Run civic-agent: FastAPI + ADK supervisor]
     O --> K[Knowledge specialist]
     O --> Q[Analytics specialist]
     O --> L[Lookup specialist]
@@ -58,6 +59,32 @@ flowchart TD
     M -.-> T
     S -.-> T
     W -.-> T
+```
+
+## Chat request path (Phase 8, as built)
+
+[ADR 0007](adr/0007-api-gateway-and-identity-platform.md).
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (127.0.0.1)
+    participant N as Next.js route handlers (local)
+    participant I as Identity Platform
+    participant G as API Gateway civic-gw
+    participant R as Cloud Run IAM
+    participant A as civic-agent
+    B->>N: POST /api/login (email, password)
+    N->>I: signInWithPassword (API key, server-side)
+    I-->>N: ID token (iss securetoken, aud project)
+    N-->>B: httpOnly SameSite=Strict cookie
+    B->>N: POST /api/chat (cookie)
+    N->>G: POST /chat, Authorization: user token
+    G->>G: verify user JWT (issuer, JWKS, audience) else 401
+    G->>R: Authorization: civic-gateway ID token, X-Forwarded-Authorization: user token
+    R->>A: invoker check passed
+    A->>A: verify gateway token + allowlisted SA, else 403 gateway_required
+    A->>A: verify user token + UID allowlist, rate limit, session owned by UID
+    A-->>B: answer, citations, analytics, proposal, trace ID
 ```
 
 ## Event-driven ingestion (Phase 7B, as built)

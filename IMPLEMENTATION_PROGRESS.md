@@ -18,7 +18,7 @@ credit balance, expiry, account email) belong in gitignored
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
-| 8 | API edge and frontend | Not started | — | — |
+| 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | uncommitted |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
 | 10 | Terraform and CI/CD | Not started | — | — |
 | 11 | Managed platform extensions | Not started | — | — |
@@ -61,6 +61,9 @@ Created by the owner in the Console; verified read-only by the agent.
 | `civic-storage-finalized` (finalized events on the raw bucket → worker `/events`, SA civic-eventarc, retries on) with its topic, bucket notification and push subscription (ack deadline raised to 600 s) | Eventarc trigger | us-central1 | 2026-12-12 | 7B | Active; 11 deliveries in the cloud test, all 200 | — |
 | `ingest/subset-001/` (3 files, manifest uploaded twice), `ingest/subset-bad/` (3 files, wrong checksum), 3 folder placeholders (~130 KB) | Cloud Storage objects (test data) | us-central1 | 2026-12-12 | 7B | Kept as evidence | — |
 | 4 `ingestion_runs` documents (3 COMPLETED, 1 QUARANTINED) | Firestore documents | us-central1 | 2026-12-12 | 7B | Kept as evidence | — |
+| Identity Platform (email/password on, passwordless off, sign-up and self-delete disabled); 2 owner-created users; auto-created browser API key restricted to Identity Toolkit and Token Service APIs | Identity Platform config, users, API key restriction | global | 2026-12-14 | 8 | Active; config verified via the admin API | — |
+| `civic-gateway` (no project roles, no keys) with run.invoker on `civic-agent` only | Service account, Cloud Run service IAM | — | 2026-12-14 | 8 | Active | — |
+| API `civic-api`, config `civic-api-v1` (service account civic-gateway), gateway `civic-gw`, managed service `civic-api-<id>.apigateway.<PROJECT_ID>.cloud.goog` (enabled by owner) | API Gateway | us-central1 (config global) | 2026-12-14 | 8 | Config ACTIVE; gateway serving (no token → 401 `Jwt is missing`, malformed token → 401) | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -221,6 +224,28 @@ Fixed on the way (each found by a cloud check):
   a unit test checks that the image copies every imported package.
 - Cloud Run reserves `/healthz`; the script probes `/` instead.
 
+## Phase 8 — API edge and frontend (cloud-tested)
+
+Design in `architecture/adr/0007-api-gateway-and-identity-platform.md`.
+Owner choices: local-only Next.js UI, Identity Platform email/password with
+two owner-created users and no sign-up, civic-agent accepts only gateway
+calls. No cloud resources created yet.
+
+| Check | Result |
+|---|---|
+| Gateway auth unit tests (`tests/unit/test_gateway_auth.py`) | 14 passed: valid Identity Platform token; wrong issuer, audience, provider, subject, missing or future `auth_time`, expired, forged and signature-stripped tokens rejected; gateway token must be a verified, allowlisted service account for the agent URL; error codes |
+| `/chat` cloud-mode tests (`tests/unit/test_main.py`) | Pass: gateway call chats as the UID (proposal requester = UID); direct calls without the gateway token → 403 `gateway_required`; unlisted user 403, bad token 401, missing user token 401; another user's session 404; missing settings fail startup; per-user rate limit 429 with a sliding window |
+| OpenAPI render (`tests/unit/test_render_openapi.py`) | 6 passed: only authenticated `POST /chat`, issuer, audience, JWKS, backend address and `jwt_audience`; invalid project or URL refused |
+| Full suite | 433 passed (390 unit, 43 emulator); ruff check and format clean |
+| Frontend (`frontend/`, Next.js 16.5.1) | `npm run lint`, `typecheck`, `build` clean; local `next start`: signed-out chat 401, cross-origin and missing Origin 403, bad session ID and over-long message 400, login without config 500 |
+
+Image `civic-services:phase8-1` pushed to `civic-images` (digest `sha256:dc8edc71…`); in the image, cloud mode refuses to start without the three gateway settings. Not deployed yet.
+
+Console steps 1–4 done by the owner (2026-12-14) and verified read-only; see the resources table. Step 5 (owner, 2026-12-14): civic-agent revision `civic-agent-00005-r55` on `phase8-1`, 100% traffic, `HUMAN_TOKEN_AUDIENCES` removed, 2 UIDs allowlisted, min 0 / max 1; clean startup, no warnings. Checked: owner Google token direct to civic-agent → 403 `gateway_required`; no token → 403 (Cloud Run IAM); gateway without token → 401. Step 6 (2026-12-14): `scripts/verify_cloud_run.py` through the gateway as both users, 31/32 passed. Passed: no public invokers; gateway no token and invalid token → 401; user token direct to civic-agent → 401 (IAM); owner direct → 403 `gateway_required`; grounded knowledge answer (2 citations); second turn reused the Firestore session; user B on user A's session → 404; lookup through civic-mcp; analytics 5 rows; mock proposal pending, approved by the approver, ticket `tkt-99a287771fa1e1512043`, replay idempotent. The one failure was the script's expectation: civic-action answers 404 `not_found` (not 403) to callers who may not read a proposal, by design; script fixed, not rerun
+(`scripts/verify_cloud_run.py` now goes through the gateway).
+
+Local UI (owner, 2026-12-14): signed in as user A at 127.0.0.1:3000, chat through the gateway; analytics answer with real counts, trace IDs shown. Broad questions ("What services are there?") were routed to clarify as designed; the clarify reply now lists example questions (owner choice; no routing change). Image `civic-services:phase8-2` rolled out by the owner (revision `civic-agent-00006-bts`, 100% traffic, same 25 variables, max 1); no warnings; owner token direct → 403 `gateway_required`.
+
 ## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
 Details in `docs/build-log.md`; design in
@@ -358,17 +383,18 @@ base agent can be inspected ✅.
 - [x] Phase 7: deploy the action service as `civic-action`; machine auth with
       Google ID tokens; audit lines checked in Cloud Logging (2026-12-12)
 - [x] Phase 7: run the deployed agent with `SESSION_BACKEND=firestore` (2026-12-12)
-- [ ] Phase 7B: event-driven ingestion worker, Eventarc trigger, subset
-      snapshot and replay test
 - [ ] Optional cleanup: delete unused images `phase7a-1` … `phase7a-3` from
       `civic-images` (immutable tags; storage is within the free allowance)
-- [ ] Phase 8: Identity Platform human tokens for approvers and requesters
-      (replace the local HS256 milestone)
+- [x] Phase 8 code: gateway-only `/chat` auth with Identity Platform UIDs,
+      per-user rate limit, OpenAPI template, local Next.js UI (2026-12-12);
+      approvers stay Google accounts on civic-action (ADR 0007)
+- [ ] Phase 8 Console: Identity Platform (email/password, sign-up off, 2
+      users, restricted API key), `civic-gateway` SA with invoker on
+      civic-agent, API Gateway `civic-api`/`civic-gw`, civic-agent redeploy
+      with the new image and settings; then `scripts/verify_cloud_run.py`
 - [ ] Optional: Firestore TTL policies on `expire_at` (`sessions`, `events`,
       `idempotency_keys`)
 - [x] Phase 7: deployed entry point is `app/main.py` (ADR 0005)
-- [ ] Phase 8: Identity Platform for `/chat` and approvals (Phase 7A uses
-      Google-account ID tokens checked by Cloud Run IAM plus a `sub` allowlist)
 - [ ] Phase 9: exercise the real timeout paths and calibrate step and token limits
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth

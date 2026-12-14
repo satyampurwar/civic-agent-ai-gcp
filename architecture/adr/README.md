@@ -11,3 +11,9 @@ Required ADRs (spec §16.1):
 4. MCP vs OpenAPI/A2A — [0003](0003-mcp-readonly-lookup-server.md), accepted
 5. Approval policy and state isolation —
    [0004](0004-approval-policy-and-state-isolation.md), accepted
+
+Additional:
+
+- Event-driven ingestion — [0006](0006-event-driven-ingestion.md), accepted
+- API Gateway and Identity Platform —
+  [0007](0007-api-gateway-and-identity-platform.md), accepted

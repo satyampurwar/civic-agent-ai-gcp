@@ -1133,3 +1133,53 @@ Fixed in `BigQueryWarehouse._query`; image `phase7b-2` rolled out by the
 owner (revision `civic-ingest-worker-00002`); a re-uploaded `subset-001`
 manifest completed with 0 inserts, 0 vectors, 0 embeddings and no warning.
 Tests: 407 passed.
+
+## Phase 8 — API edge and frontend (in progress, local-tested, 2026-12-12)
+
+Design: `architecture/adr/0007-api-gateway-and-identity-platform.md`. Owner
+choices: local-only Next.js UI; Identity Platform email/password with two
+owner-created users and sign-up off; civic-agent accepts only gateway calls.
+
+Discovery (read-only): API Gateway, Service Management, Service Control and
+Identity Toolkit APIs already enabled; Identity Platform not initialized
+(`CONFIGURATION_NOT_FOUND`); no gateway APIs, no `civic-gateway` account;
+civic-agent ingress all with no service-level IAM bindings (owner access via
+the Owner role).
+
+Docs checked: API Gateway replaces `Authorization` with its service-account
+ID token for the backend and forwards the user's header as
+`X-Forwarded-Authorization`; the backend audience is the service URL when
+`jwt_audience` is set; Identity Platform tokens are issued by
+`securetoken.google.com/<PROJECT_ID>` with the project as audience.
+`google.oauth2.id_token.verify_firebase_token` checks signature and audience
+only, so the issuer, provider and `auth_time` are checked in code.
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Gateway-only `/chat` auth (`app/security/gateway_auth.py`, `app/main.py`) | local-tested | `tests/unit/test_gateway_auth.py` 14 passed; cloud-mode `/chat` tests in `tests/unit/test_main.py` |
+| Per-user rate limit (`CHAT_RATE_LIMIT_PER_MIN`, default 10/min) | local-tested | 429 after the limit for one user, other user unaffected; window slides |
+| API Gateway config (`api/openapi.yaml`, `scripts/render_openapi.py`; output gitignored) | local-tested | `tests/unit/test_render_openapi.py` 6 passed |
+| `scripts/verify_cloud_run.py` through the gateway (Identity Platform users A and B, direct-access refusals) | planned | Written; not yet run |
+| Local Next.js UI (`frontend/`, Next.js 16.5.1, React 19.3.1, Tailwind 4) | local-tested | lint, typecheck and build clean; `next start` on 127.0.0.1: signed-out chat 401, cross-origin and missing Origin 403, invalid session ID and 2,001-character message 400, login without `.env.local` 500 |
+| Identity Platform, `civic-gateway`, API Gateway `civic-api` / `civic-gw`, civic-agent redeploy | planned | Console steps pending |
+
+Found while testing the UI: `request.nextUrl.origin` did not equal the
+browser `Origin` under `next start -H 127.0.0.1`, so every POST was refused;
+the same-origin check now compares the `Origin` host with the `Host` header.
+Tests: 433 passed (390 unit, 43 emulator); ruff check and format clean.
+
+### Console setup and end-to-end check (2026-12-14)
+
+| Step | By | Result |
+|---|---|---|
+| Identity Platform: enable, Email/Password (passwordless off), sign-up and delete disabled, 2 users, API key restricted to Identity Toolkit and Token Service | Owner, Console | Admin API: email enabled with password required; `disabledUserSignup` and `disabledUserDeletion` true |
+| `civic-gateway` service account, run.invoker on civic-agent | Owner, Console | No project roles, no keys; only invoker on civic-agent |
+| API Gateway `civic-api`, config `civic-api-v1` (civic-gateway), gateway `civic-gw` us-central1; managed service enabled manually (the Console did not) | Owner, Console | Config ACTIVE; gateway answered 401 `Jwt is missing` while still reported as CREATING |
+| civic-agent redeployed on `phase8-1` (revision 00005), gateway settings, `HUMAN_TOKEN_AUDIENCES` removed | Owner, Console | Clean startup; owner token direct → 403 `gateway_required` |
+| `scripts/verify_cloud_run.py` (passwords from a temporary gitignored file, deleted after the run) | Agent, CLI | 31/32 passed (details in IMPLEMENTATION_PROGRESS.md); the failure was the script expecting 403 where civic-action returns 404 `not_found` to hide proposals; fixed |
+
+Known limitation: user A is the same person as the civic-action approver;
+the requester (Identity Platform UID) and approver (Google `sub`) never
+match, so this person could approve their own proposal (ADR 0007).
+
+Rollout: `phase8-2` (clarify reply with example questions, owner choice) on revision `civic-agent-00006-bts`; no warnings; direct owner call still 403 `gateway_required`.

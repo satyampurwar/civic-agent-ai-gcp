@@ -5,8 +5,9 @@ as `civic-action`; Phase 6 emulator tests). `APP_ENV=local` uses HS256 test
 tokens. `APP_ENV=cloud` accepts Google ID tokens: machine callers by
 verified service-account email (audience `ACTION_TOKEN_AUDIENCE`, this
 service's URL), approvers by Google account `sub` (audiences
-`HUMAN_TOKEN_AUDIENCES`). Identity Platform replaces the human tokens in
-Phase 8; see ADR 0005.
+`HUMAN_TOKEN_AUDIENCES`). The service stays off API Gateway: chat users are
+Identity Platform UIDs (Phase 8, ADR 0007) and approvers remain Google
+accounts; see ADR 0005.
 
 Action policy service. Machine callers may only create pending proposals;
 a separately authenticated human approver on an allowlist approves or rejects.

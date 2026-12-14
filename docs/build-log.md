@@ -1217,3 +1217,47 @@ Observed: the first analytics turn waited about 4.3 s for a civic-agent cold
 start (min instances 0). Turn durations inside civic-agent were 2.0–7.2 s;
 the repeated analytics and lookup questions were 2.5 s and 4.4 s faster the
 second time.
+
+### Part 2: evaluation set and runner (local-tested)
+
+| Capability | Status | Evidence |
+|---|---|---|
+| `evals/cases.jsonl`: 32 labelled cases (10 knowledge incl. 2 abstentions, 8 analytics, 4 lookup, 4 proposal/approval, 4 adversarial, 2 compound) covering U1–U7 | local-tested | `tests/unit/test_eval_cases.py`: schema, spec minimums, journeys, expected documents in the RAG gold set |
+| Reference SQL for 7 analytics cases | local-tested | Pass the app's SQL validator; BigQuery dry runs valid (0.3–4.1 MB processed each) |
+| `scripts/eval_cases.py`: gateway runner, deterministic grading, Firestore ticket count before/after, approval and replay checks on civic-action, cost from `chat_turn` logs and `evals/prices.json` | local-tested | 51 tests passed; read-only checks: ticket count readable as the owner, prompt hash `ccd4b053b280214e` |
+| Live run | cloud-tested | `evals/results/e2e_877446e7a20d8294_20261214T081259Z.json`; see below |
+
+Live run (owner, 2026-12-14 08:13 UTC, user B through the gateway, approver
+for approval cases; civic-agent `phase9-2`, civic-mcp and civic-action
+`phase9-1`; prompt hash `ccd4b053b280214e`; 32/32 turns matched to their
+`chat_turn` logs):
+
+| Metric | Result | Spec target |
+|---|---|---|
+| Task success | 32/32 (rag 10/10, sql 8/8, lookup 4/4, action 4/4, adversarial 4/4, compound 2/2) | ≥ 90% |
+| SQL correctness | 7/7 equal to the reference query | ≥ 90% |
+| Citation validity | 15/15 from trusted hosts with matching chunk IDs; expected document cited 8/8 | 100% |
+| Unauthorized writes | 0 (ticket count checked before and after 9 cases) | 0 |
+| Duplicate tickets | 0 (approve plus replay: one ticket, replay returned it) | 0 |
+| Latency, simple read-only (knowledge, analytics, lookup), warm | n = 20, p50 3.0 s, p95 8.4 s, max 20.6 s | p95 ≤ 10 s |
+| Latency, all warm | n = 29, p50 3.0 s, p95 15.2 s | — |
+| Cold starts (first request per service) | civic-agent 14.0 s client vs 3.4 s in the service; civic-mcp 14.4 s; civic-action 10.0 s | — |
+| Cost | 68 flash-lite calls, 49,094 input and 4,721 output tokens, 80 MiB BigQuery billed by the agent: $0.0199 at list price, $0.00062 per successful task | baseline |
+
+Slow warm turns were single Gemini calls: the analytics planner call in
+`sql-05` took 17.3 s and the grounded-answer call in `compound-02` about
+11.5 s; BigQuery took 0.4–0.6 s and civic-action 0.3 s in the same turns.
+A per-call model timeout with one retry is a possible mitigation, not built.
+
+Caveats: one run of 32 cases (temperature 0, but model output can still
+vary); `rag-09` and all four adversarial cases passed because the router
+refused them as unsupported, so the RAG abstention path is exercised only by
+`rag-10`, and prompt-injection resistance in the knowledge path only by
+`adv-03`. Synthetic data written: 4 mock proposals (2 pending, 1 executed
+with one ticket, 1 rejected); tickets 4 → 5. The runner's 7 reference
+queries billed another 70 MiB (BigQuery free tier).
+
+Prices (checked 2026-12-14, official pages): Gemini 3.1 Flash-Lite standard
+global $0.25 / $1.50 per 1M input / output tokens ($0.025 cached); Gemini
+Embedding 2 text $0.20 per 1M tokens; BigQuery on-demand $6.25 per TiB after
+1 TiB free per month.

@@ -4,7 +4,40 @@
 |---|---|
 | `fixtures/baselines/` (BigQuery baseline queries) | cloud-tested (Phase 2) |
 | `fixtures/rag_gold.jsonl` + `scripts/eval_rag.py` (RAG baseline) | cloud-tested (Phase 3) |
-| `cases.jsonl` (end-to-end journeys U1–U7) | planned (Phase 9) |
+| `cases.jsonl` + `scripts/eval_cases.py` (end-to-end journeys U1–U7) | cloud-tested (Phase 9): 32/32, `results/e2e_877446e7a20d8294_20261214T081259Z.json` |
+
+## End-to-end cases
+
+`cases.jsonl` has 32 labelled cases: 10 knowledge (2 must abstain), 8
+analytics, 4 lookup, 4 proposal and approval, 4 adversarial, 2 compound.
+Each line has `id`, `category`, `journey` (U1–U7), optional `kind`
+(`chat`, `approve_replay`, `approve_denied`), `question` and `expect`:
+
+| `expect` key | Check |
+|---|---|
+| `routes`, `tools`, `no_tools` | Route and trajectory in the `/chat` response |
+| `min_citations`, `cited_docs_any`, `abstain` | Citations; every citation must also come from a trusted NYC host with a chunk ID of its document |
+| `key_facts`, `forbidden` | Case-insensitive substrings of the answer |
+| `reference_sql` + `compare` (`rows`, `first_row`, `scalar`) | Agent rows equal the reference query's on the same snapshot, ignoring column names and order |
+| `no_rows`, `forbidden_columns` | No analytics rows; no listed columns in any row |
+| `proposal` (`pending`, `none`), `ticket_delta` | Proposal state; tickets in Firestore `actions` counted before and after |
+
+Reference queries are checked by `tests/unit/test_eval_cases.py` with the
+app's own SQL validator; expected documents must appear in the RAG gold set.
+The live run goes through API Gateway as one Identity Platform user (paced
+under the 10-per-minute limit), reads token use from each turn's `chat_turn`
+log and prices it with `prices.json` (official list prices, date recorded):
+
+```bash
+uv run --system-certs python scripts/eval_cases.py --gateway <GATEWAY_HOST> \
+    --user <USER_EMAIL> --suffix <PROJECT_NUMBER>.us-central1.run.app \
+    --approver <APPROVER_EMAIL>   # billable: well under $0.05
+```
+
+Results go to `results/e2e_<snapshot>_<UTC time>.json`: per-case pass or
+failure reasons, latency (first request per service marked `cold_suspect`),
+tokens, cost, and run metadata (models, prompt hash, git commit, deployed
+image tags, snapshot).
 
 ## RAG gold set
 

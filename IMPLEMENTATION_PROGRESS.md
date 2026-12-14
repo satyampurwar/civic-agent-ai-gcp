@@ -19,7 +19,7 @@ credit balance, expiry, account email) belong in gitignored
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
-| 9 | AgentOps, security and FinOps | **In progress**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`; evals, threat model, metrics, alerts and budgets pending | 2026-12-14 (part 1) | `dda8ea2`, `fb37ac3` |
+| 9 | AgentOps, security and FinOps | **In progress**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`/`phase9-2`; part 2 (32-case evaluation) cloud-tested, 32/32; threat model, metrics, alerts and budgets pending | 2026-12-14 (parts 1–2) | `dda8ea2`, `fb37ac3`, `f8e6683` |
 | 10 | Terraform and CI/CD | Not started | — | — |
 | 11 | Managed platform extensions | Not started | — | — |
 
@@ -85,6 +85,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-12 | Phase 7A (Artifact Registry: one 187 MB compressed image plus small rebuild layers; 3 Cloud Run services at min 0, a few minutes of request time; about 15 `/chat` turns with flash-lite calls; about 10 BigQuery queries at the 10 MiB minimum; one probe job execution; a few hundred Firestore operations) | not yet reported (expected < $0.05; Cloud Run and BigQuery within free tiers, registry storage under the 0.5 GB free allowance) | — | — | Service logs and script output; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B Steps 1–3 (two BigQuery dry runs, not billed; about 40 Agent Retrieval GETs; 1 Cloud Storage metadata read; image `phase7b-1`, only changed layers pushed; no new resources, no embeddings) | not yet reported (expected < $0.01) | — | — | Script output; check Billing → Reports after 24 h |
 | 2026-12-14 | Phase 9 part 1 (image `phase9-1`; 6 traced UI turns: 3 analytics, 2 lookups, 1 proposal; 14 flash-lite calls, 7,789 input and 1,044 output tokens by the `chat_turn` logs; 5 BigQuery queries, all 0 bytes billed (cached results); about 140 spans to Cloud Trace) | not yet reported (expected < $0.01; Cloud Trace ingestion free up to 2.5M spans/month) | — | — | `chat_turn` and `bq_query` logs; check Billing → Reports after 24 h |
+| 2026-12-14 | Phase 9 part 2 eval run (32 turns: 68 flash-lite calls, 49,094 input and 4,721 output tokens; 80 MiB billed by the agent plus 70 MiB by 7 reference queries; a few dozen Firestore reads and 4 proposals, 1 ticket) | not yet reported ($0.0199 at list price by the run's own accounting; BigQuery within the free tier) | — | — | `evals/results/e2e_877446e7a20d8294_20261214T081259Z.json`; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B cloud test (worker at min 0, about 30 s of request time; 6 BigQuery jobs: 2 loads (free), 4 queries at 20 MiB billed each, 80 MiB in total; about 60 Agent Retrieval reads; a few dozen Firestore operations; ~130 KB in Cloud Storage; 0 embeddings; image `phase7b-2` push) | not yet reported (expected < $0.01; BigQuery within the free tier) | — | — | BigQuery job metadata, worker logs; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
@@ -274,6 +275,24 @@ Local note: Cloudflare Gateway TLS inspection on the owner's machine made
 Node's fetch fail (`SELF_SIGNED_CERT_IN_CHAIN`; curl trusted the keychain);
 `NODE_OPTIONS=--use-system-ca npm run dev` fixed it. No cloud change.
 
+Part 2, evaluation. `evals/cases.jsonl` (32 labelled cases, U1–U7),
+`scripts/eval_cases.py` (gateway runner, deterministic grading, Firestore
+ticket count before and after, approval and replay checks, cost from
+`chat_turn` logs and `evals/prices.json`), `tests/unit/test_eval_cases.py`
+(51 tests; full unit suite 453 passed).
+
+| Live run (2026-12-14, owner) | Result |
+|---|---|
+| Task success | 32/32 (10 knowledge, 8 analytics, 4 lookup, 4 proposal/approval, 4 adversarial, 2 compound) |
+| SQL correctness / citation validity | 7/7 / 15/15 |
+| Unauthorized writes / duplicate tickets | 0 / 0 |
+| Simple read-only warm latency | n = 20, p50 3.0 s, p95 8.4 s (target ≤ 10 s), max 20.6 s (one 17.3 s planner call) |
+| Cold starts | 10–14 s at the client for the first request to each service |
+| Cost | $0.0199 for 32 tasks at list price; $0.00062 per successful task |
+
+Details and caveats in `docs/build-log.md` (refusals by routing account for
+5 of the passes; one run only).
+
 ## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
 Details in `docs/build-log.md`; design in
@@ -426,8 +445,9 @@ base agent can be inspected ✅.
 - [ ] Phase 9: exercise the real timeout paths and calibrate step and token limits
 - [x] Phase 9: deploy the MCP `traceparent` and `model_id` fixes (`phase9-2`,
       civic-agent only) and confirm civic-mcp request logs join the trace (2026-12-14)
-- [ ] Phase 9: lower `TRACE_SAMPLE_RATIO` after the trace checks
-- [ ] Phase 9: evals (`evals/cases.jsonl`), threat model and runbook,
+- [x] Phase 9: lower `TRACE_SAMPLE_RATIO` to 0.1 (civic-agent 00009, civic-mcp 00004, civic-action 00006; 2026-12-14)
+- [x] Phase 9: evals (`evals/cases.jsonl`, live run 32/32, 2026-12-14)
+- [ ] Phase 9: threat model and runbook,
       log-based metrics, dashboard, alerts, budgets, registry cleanup policy
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth

@@ -1,0 +1,27 @@
+{
+  "checked_on": "2026-12-14",
+  "currency": "USD",
+  "gemini": {
+    "gemini-3.1-flash-lite": {
+      "input_per_million": 0.25,
+      "cached_input_per_million": 0.025,
+      "output_per_million": 1.5,
+      "tier": "standard, global endpoint, <= 200K input tokens"
+    }
+  },
+  "embedding": {
+    "gemini-embedding-2": {
+      "text_input_per_million": 0.2,
+      "tier": "online requests"
+    }
+  },
+  "bigquery": {
+    "on_demand_per_tib": 6.25,
+    "monthly_free_tib": 1
+  },
+  "sources": [
+    "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+    "https://cloud.google.com/bigquery/pricing"
+  ],
+  "excluded": "Cloud Run, Firestore, Agent Retrieval reads, API Gateway and Cloud Trace: within free tiers at this volume"
+}

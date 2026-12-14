@@ -209,6 +209,22 @@ class GoogleTokens:
     def service(self, email: str, aud: str, verified: bool = True) -> str:
         return self.mint(sub="1" * 21, aud=aud, email=email, email_verified=verified)
 
+    def identity_platform(
+        self, uid: str, project: str, provider: str = "password", signer=None, **claims
+    ) -> str:
+        import time
+
+        payload = {
+            "iss": f"https://securetoken.google.com/{project}",
+            "aud": project,
+            "sub": uid,
+            "user_id": uid,
+            "auth_time": int(time.time()) - 5,
+            "firebase": {"sign_in_provider": provider},
+        }
+        payload.update(claims)
+        return self.mint(signer, **payload)
+
     @staticmethod
     def stripped(token: str) -> str:
         """The token as Cloud Run forwards a verified user-account token."""

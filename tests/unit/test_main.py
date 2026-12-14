@@ -46,36 +46,53 @@ def test_chat_requires_a_local_test_identity(client, headers):
     assert body["trace_id"] == response.headers["X-Trace-Id"]
 
 
-HUMAN_AUD = "human-client.apps.googleusercontent.com"
-CLOUD_USER = "100000000000000000001"
+PROJECT = "demo-project"
+AGENT_URL = "https://civic-agent-demo.a.run.app"
+GATEWAY_SA = "civic-gateway@demo-project.iam.gserviceaccount.com"
+CLOUD_USER = "IdpUserA0000000000000000001"
+CLOUD_ENV = {
+    "APP_ENV": "cloud",
+    "GOOGLE_CLOUD_PROJECT": PROJECT,
+    "CHAT_TOKEN_AUDIENCE": AGENT_URL,
+    "GATEWAY_SERVICE_ACCOUNTS": GATEWAY_SA,
+    "CHAT_USER_SUBJECTS": CLOUD_USER,
+}
 
 
 @pytest.fixture
 def cloud_client(monkeypatch, google_tokens):
-    monkeypatch.setenv("APP_ENV", "cloud")
-    monkeypatch.setenv("HUMAN_TOKEN_AUDIENCES", HUMAN_AUD)
-    monkeypatch.setenv("CHAT_USER_SUBJECTS", CLOUD_USER)
+    for name, value in CLOUD_ENV.items():
+        monkeypatch.setenv(name, value)
     with TestClient(main.app) as test_client:
         yield test_client
 
 
-def google_user(google_tokens, sub=CLOUD_USER, aud=HUMAN_AUD):
-    return {"Authorization": f"Bearer {google_tokens.user(sub, aud)}"}
+def via_gateway(google_tokens, uid=CLOUD_USER, **claims):
+    """Headers as API Gateway sends them to the backend."""
+    gateway = google_tokens.service(GATEWAY_SA, AGENT_URL)
+    user = google_tokens.identity_platform(uid, PROJECT, **claims)
+    return {
+        "Authorization": f"Bearer {gateway}",
+        "X-Forwarded-Authorization": f"Bearer {user}",
+    }
 
 
 def test_cloud_env_rejects_test_identity(cloud_client):
     assert chat(cloud_client, "hot water?").json()["error"] == "unauthenticated"
 
 
-def test_cloud_startup_requires_token_audiences(monkeypatch):
-    monkeypatch.setenv("APP_ENV", "cloud")
-    monkeypatch.delenv("HUMAN_TOKEN_AUDIENCES", raising=False)
-    with pytest.raises(RuntimeError, match="HUMAN_TOKEN_AUDIENCES"):
+@pytest.mark.parametrize("missing", sorted(set(CLOUD_ENV) - {"APP_ENV"}))
+def test_cloud_startup_requires_gateway_settings(monkeypatch, missing):
+    for name, value in CLOUD_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv(missing)
+    monkeypatch.delenv("IDENTITY_PLATFORM_PROJECT", raising=False)
+    with pytest.raises(RuntimeError, match=missing):
         with TestClient(main.app):
             pass
 
 
-def test_cloud_user_with_google_token_can_chat(
+def test_cloud_user_via_gateway_can_chat(
     cloud_client, monkeypatch, google_tokens, fake_action_service
 ):
     args = {"complaint_type": "pothole", "location": "5th Ave", "details": "Deep"}
@@ -84,35 +101,78 @@ def test_cloud_user_with_google_token_can_chat(
         ScriptedModel({"route": "proposal"}, tool_call=("propose_mock_ticket", args)),
     )
     response = chat(
-        cloud_client, "Report a pothole", headers=google_user(google_tokens)
+        cloud_client, "Report a pothole", headers=via_gateway(google_tokens)
     )
     assert response.status_code == 200
     assert fake_action_service.requests[0]["requester_subject"] == CLOUD_USER
 
 
-def test_cloud_user_token_stripped_by_cloud_run_is_accepted(
-    cloud_client, monkeypatch, google_tokens
+def test_cloud_rejects_direct_calls_that_bypass_the_gateway(
+    cloud_client, google_tokens
 ):
-    install(monkeypatch, ScriptedModel({"route": "clarify"}))
-    token = google_tokens.stripped(google_tokens.user(CLOUD_USER, HUMAN_AUD))
-    response = chat(cloud_client, "help", headers={"Authorization": f"Bearer {token}"})
-    assert response.status_code == 200
+    owner = google_tokens.stripped(google_tokens.user("1" * 21, AGENT_URL))
+    user = google_tokens.identity_platform(CLOUD_USER, PROJECT)
+    for headers in (
+        {
+            "Authorization": f"Bearer {owner}",
+            "X-Forwarded-Authorization": f"Bearer {user}",
+        },
+        {"Authorization": f"Bearer {user}"},
+    ):
+        response = chat(cloud_client, "hi", headers=headers)
+        assert (response.status_code, response.json()["error"]) == (
+            403,
+            "gateway_required",
+        )
 
 
-def test_cloud_rejects_unlisted_users_and_wrong_tokens(cloud_client, google_tokens):
-    other = chat(cloud_client, "hi", headers=google_user(google_tokens, sub="9" * 21))
+def test_cloud_rejects_unlisted_users_and_bad_user_tokens(cloud_client, google_tokens):
+    other = chat(
+        cloud_client, "hi", headers=via_gateway(google_tokens, uid="IdpUserB9")
+    )
     assert (other.status_code, other.json()["error"]) == (403, "user_not_allowed")
     wrong_aud = chat(
-        cloud_client, "hi", headers=google_user(google_tokens, aud="https://x.run.app")
+        cloud_client, "hi", headers=via_gateway(google_tokens, aud="other")
     )
     assert (wrong_aud.status_code, wrong_aud.json()["error"]) == (401, "invalid_token")
-    service_account = google_tokens.service(
-        "civic-agent@demo-project.iam.gserviceaccount.com", HUMAN_AUD
-    )
-    as_service = chat(
-        cloud_client, "hi", headers={"Authorization": f"Bearer {service_account}"}
-    )
-    assert as_service.status_code == 401
+    headers = via_gateway(google_tokens)
+    del headers["X-Forwarded-Authorization"]
+    no_user = chat(cloud_client, "hi", headers=headers)
+    assert (no_user.status_code, no_user.json()["error"]) == (401, "unauthenticated")
+
+
+def test_cloud_session_belongs_to_its_user(cloud_client, monkeypatch, google_tokens):
+    monkeypatch.setenv("CHAT_USER_SUBJECTS", f"{CLOUD_USER},IdpUserB9")
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+    with TestClient(main.app) as client:
+        first = chat(client, "help", headers=via_gateway(google_tokens))
+        session_id = first.json()["session_id"]
+        stolen = chat(
+            client,
+            "help",
+            headers=via_gateway(google_tokens, uid="IdpUserB9"),
+            session_id=session_id,
+        )
+    assert first.status_code == 200
+    assert (stolen.status_code, stolen.json()["error"]) == (404, "session_not_found")
+
+
+def test_chat_is_rate_limited_per_user(local_env, monkeypatch):
+    monkeypatch.setenv("CHAT_RATE_LIMIT_PER_MIN", "2")
+    install(monkeypatch, ScriptedModel({"route": "clarify"}))
+    with TestClient(main.app) as client:
+        codes = [chat(client, "help").status_code for _ in range(3)]
+        other = chat(client, "help", headers=USER_B)
+    assert codes == [200, 200, 429]
+    assert other.status_code == 200
+
+
+def test_rate_limiter_window_slides():
+    now = [0.0]
+    limiter = main.RateLimiter(1, window_s=60, clock=lambda: now[0])
+    assert limiter.allow("a") and not limiter.allow("a")
+    now[0] = 60.0
+    assert limiter.allow("a")
 
 
 def test_startup_fails_when_local_bypass_runs_on_cloud_run(monkeypatch):

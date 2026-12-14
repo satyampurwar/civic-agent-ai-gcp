@@ -1,10 +1,11 @@
 """CivicAgent HTTP API: POST /chat and GET /healthz.
 
 Sessions are in memory unless SESSION_BACKEND=firestore selects the Firestore
-`sessions` database. In APP_ENV=cloud a caller must present a Google ID token
-for one of HUMAN_TOKEN_AUDIENCES whose `sub` is in CHAT_USER_SUBJECTS, an
-interim identity until Identity Platform (Phase 8). Cloud Run IAM verifies the
-token and strips its signature; see `approvals.auth.human_subject`.
+`sessions` database. In APP_ENV=cloud requests arrive only through API
+Gateway: the gateway's service-account token and the user's Identity Platform
+token are both verified, and the user's UID must be in CHAT_USER_SUBJECTS; see
+`app.security.gateway_auth`. Each user is limited to CHAT_RATE_LIMIT_PER_MIN
+turns per minute.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.nodes import MAX_MESSAGE_CHARS
-from approvals.auth import human_subject
+from app.security.gateway_auth import GatewayAuthConfig, GatewayAuthError, chat_subject
 
 logger = logging.getLogger("civic.api")
 
@@ -37,6 +38,7 @@ MAX_CITATIONS = 5
 INTERNAL_AUTHORS = frozenset({"router", "analytics_planner"})
 LOCAL_TEST_SUBJECTS = frozenset({"local-test-user-a", "local-test-user-b"})
 CLOUD_MARKERS = ("K_SERVICE", "K_REVISION", "CLOUD_RUN_JOB")
+RATE_WINDOW_S = 60.0
 
 
 class ApiError(Exception):
@@ -90,10 +92,25 @@ def check_environment() -> str:
     return env
 
 
-def _csv(name: str) -> frozenset[str]:
-    return frozenset(
-        s.strip() for s in os.environ.get(name, "").split(",") if s.strip()
-    )
+class RateLimiter:
+    """Per-user sliding window; state is per instance (services run max 1)."""
+
+    def __init__(
+        self, limit: int, window_s: float = RATE_WINDOW_S, clock=time.monotonic
+    ):
+        self.limit = limit
+        self.window_s = window_s
+        self.clock = clock
+        self.calls: dict[str, list[float]] = {}
+
+    def allow(self, subject: str) -> bool:
+        now = self.clock()
+        recent = [t for t in self.calls.get(subject, []) if now - t < self.window_s]
+        if len(recent) >= self.limit:
+            self.calls[subject] = recent
+            return False
+        self.calls[subject] = [*recent, now]
+        return True
 
 
 def session_service() -> BaseSessionService:
@@ -117,10 +134,12 @@ def session_service() -> BaseSessionService:
 @contextlib.asynccontextmanager
 async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     api.state.app_env = check_environment()
-    api.state.chat_audiences = _csv("HUMAN_TOKEN_AUDIENCES")
-    api.state.chat_subjects = _csv("CHAT_USER_SUBJECTS")
-    if api.state.app_env == "cloud" and not api.state.chat_audiences:
-        raise RuntimeError("APP_ENV=cloud requires HUMAN_TOKEN_AUDIENCES")
+    api.state.gateway_auth = (
+        GatewayAuthConfig.from_env() if api.state.app_env == "cloud" else None
+    )
+    api.state.rate_limiter = RateLimiter(
+        int(os.environ.get("CHAT_RATE_LIMIT_PER_MIN", "10"))
+    )
     from app.agent import app as adk_app
 
     api.state.runner = Runner(app=adk_app, session_service=session_service())
@@ -189,21 +208,23 @@ def current_subject(
     request: Request,
     x_test_user: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
+    x_forwarded_authorization: str | None = Header(default=None),
 ) -> str:
-    """Local: X-Test-User. Cloud: a Google ID token from an allowlisted user `sub`."""
+    """Local: X-Test-User. Cloud: an allowlisted Identity Platform user via the gateway."""
     state = request.app.state
     if state.app_env == "local":
-        if x_test_user in LOCAL_TEST_SUBJECTS:
-            return x_test_user
-        raise ApiError(401, "unauthenticated")
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise ApiError(401, "unauthenticated")
-    subject = human_subject(token.strip(), state.chat_audiences)
-    if subject is None:
-        raise ApiError(401, "invalid_token")
-    if subject not in state.chat_subjects:
-        raise ApiError(403, "user_not_allowed")
+        if x_test_user not in LOCAL_TEST_SUBJECTS:
+            raise ApiError(401, "unauthenticated")
+        subject = x_test_user
+    else:
+        try:
+            subject = chat_subject(
+                authorization, x_forwarded_authorization, state.gateway_auth
+            )
+        except GatewayAuthError as exc:
+            raise ApiError(exc.status, exc.code) from None
+    if not state.rate_limiter.allow(subject):
+        raise ApiError(429, "rate_limited")
     return subject
 
 

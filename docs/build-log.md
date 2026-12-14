@@ -1183,3 +1183,37 @@ the requester (Identity Platform UID) and approver (Google `sub`) never
 match, so this person could approve their own proposal (ADR 0007).
 
 Rollout: `phase8-2` (clarify reply with example questions, owner choice) on revision `civic-agent-00006-bts`; no warnings; direct owner call still 403 `gateway_required`.
+
+## Phase 9 — AgentOps, security and FinOps (in progress, 2026-12-14)
+
+### Part 1: logs, traces and usage
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Allowlisted JSON logs with `logging.googleapis.com/trace`, `spanId`, `trace_sampled` (`observability/logs.py`) | cloud-tested | Logs Explorer: gateway, Cloud Run and app logs grouped by trace; unknown fields (for example `email`) dropped |
+| OpenTelemetry → Cloud Trace (`observability/tracing.py`), ADK and BigQuery spans, `traceparent` to civic-mcp and civic-action | cloud-tested | Traces `2b7b50f7…` (analytics, civic-agent only), `1f6afbcc…` (into civic-mcp), `8404befa…` (into civic-action) |
+| One `chat_turn` event per turn: route, tools, tokens, model calls, BigQuery job and bytes, approval state, duration, error code; no identity or text | cloud-tested | 6 events from UI turns on `civic-agent-00007` |
+| `bq_query`, `proposal_created` and ingestion events | cloud-tested (bq, proposal); ingestion local-tested | Logs under the same trace IDs |
+
+Owner Console steps: Cloud Trace Agent for the three request service
+accounts; `phase9-1` on all four services with `TRACE_EXPORT=cloud` and
+`TRACE_SAMPLE_RATIO=1.0` on the request services; 6 turns from the local UI.
+
+Found: the MCP SDK (2.3.0) sends with `httpx2`, which
+`opentelemetry-instrumentation-httpx` does not patch. MCP spans still nest
+correctly (the SDK carries trace context in the message), but civic-mcp's
+Cloud Run request log and `http_request` event started their own traces.
+`app/services/mcp_client.py` now injects `traceparent` into the MCP client
+headers. Lookup turns logged no `model_id` because the router's events carry
+no model version; it falls back to `GEMINI_MODEL`. Tests: 445 passed (402
+unit, 43 emulator). Image `civic-services:phase9-2` pushed (digest
+`sha256:69b795d3…`); both fixes present in the image. Rolled out by the
+owner on civic-agent (revision `civic-agent-00008-7q6`); lookup trace
+`53dac8bf…` now includes civic-mcp's Cloud Run request spans and request
+logs, and `chat_turn` has `model_id`. The first MCP call waited about 3.3 s
+for a civic-mcp cold start.
+
+Observed: the first analytics turn waited about 4.3 s for a civic-agent cold
+start (min instances 0). Turn durations inside civic-agent were 2.0–7.2 s;
+the repeated analytics and lookup questions were 2.5 s and 4.4 s faster the
+second time.

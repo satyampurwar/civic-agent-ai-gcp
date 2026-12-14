@@ -19,7 +19,7 @@ credit balance, expiry, account email) belong in gitignored
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
-| 9 | AgentOps, security and FinOps | Not started | — | — |
+| 9 | AgentOps, security and FinOps | **In progress**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`; evals, threat model, metrics, alerts and budgets pending | 2026-12-14 (part 1) | `dda8ea2`, `fb37ac3` |
 | 10 | Terraform and CI/CD | Not started | — | — |
 | 11 | Managed platform extensions | Not started | — | — |
 
@@ -64,6 +64,8 @@ Created by the owner in the Console; verified read-only by the agent.
 | Identity Platform (email/password on, passwordless off, sign-up and self-delete disabled); 2 owner-created users; auto-created browser API key restricted to Identity Toolkit and Token Service APIs | Identity Platform config, users, API key restriction | global | 2026-12-14 | 8 | Active; config verified via the admin API | — |
 | `civic-gateway` (no project roles, no keys) with run.invoker on `civic-agent` only | Service account, Cloud Run service IAM | — | 2026-12-14 | 8 | Active | — |
 | API `civic-api`, config `civic-api-v1` (service account civic-gateway), gateway `civic-gw`, managed service `civic-api-<id>.apigateway.<PROJECT_ID>.cloud.goog` (enabled by owner) | API Gateway | us-central1 (config global) | 2026-12-14 | 8 | Config ACTIVE; gateway serving (no token → 401 `Jwt is missing`, malformed token → 401) | — |
+| roles/cloudtrace.agent for civic-agent, civic-mcp, civic-action | Project IAM bindings | — | 2026-12-14 | 9 | Active | — |
+| Image `civic-services:phase9-1` on all four services (revisions `civic-agent-00007`, `civic-mcp-00003`, `civic-action-00005`, `civic-ingest-worker-00003`); `TRACE_EXPORT=cloud`, `TRACE_SAMPLE_RATIO=1.0` on the three request services | Cloud Run revisions | us-central1 | 2026-12-14 | 9 | Active; sample ratio to be lowered after part 1 | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -82,6 +84,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-11 | Phase 6 (3 Firestore named databases, no free tier; isolation check: 3 probe write/read/delete sets plus 9 denied calls; smoke test: a few dozen reads and writes; no model calls) | not yet reported (expected < $0.01 at $0.09 per 100k writes, $0.03 per 100k reads) | — | — | Operation count from the scripts; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7A (Artifact Registry: one 187 MB compressed image plus small rebuild layers; 3 Cloud Run services at min 0, a few minutes of request time; about 15 `/chat` turns with flash-lite calls; about 10 BigQuery queries at the 10 MiB minimum; one probe job execution; a few hundred Firestore operations) | not yet reported (expected < $0.05; Cloud Run and BigQuery within free tiers, registry storage under the 0.5 GB free allowance) | — | — | Service logs and script output; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B Steps 1–3 (two BigQuery dry runs, not billed; about 40 Agent Retrieval GETs; 1 Cloud Storage metadata read; image `phase7b-1`, only changed layers pushed; no new resources, no embeddings) | not yet reported (expected < $0.01) | — | — | Script output; check Billing → Reports after 24 h |
+| 2026-12-14 | Phase 9 part 1 (image `phase9-1`; 6 traced UI turns: 3 analytics, 2 lookups, 1 proposal; 14 flash-lite calls, 7,789 input and 1,044 output tokens by the `chat_turn` logs; 5 BigQuery queries, all 0 bytes billed (cached results); about 140 spans to Cloud Trace) | not yet reported (expected < $0.01; Cloud Trace ingestion free up to 2.5M spans/month) | — | — | `chat_turn` and `bq_query` logs; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B cloud test (worker at min 0, about 30 s of request time; 6 BigQuery jobs: 2 loads (free), 4 queries at 20 MiB billed each, 80 MiB in total; about 60 Agent Retrieval reads; a few dozen Firestore operations; ~130 KB in Cloud Storage; 0 embeddings; image `phase7b-2` push) | not yet reported (expected < $0.01; BigQuery within the free tier) | — | — | BigQuery job metadata, worker logs; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
@@ -246,6 +249,31 @@ Console steps 1–4 done by the owner (2026-12-14) and verified read-only; see t
 
 Local UI (owner, 2026-12-14): signed in as user A at 127.0.0.1:3000, chat through the gateway; analytics answer with real counts, trace IDs shown. Broad questions ("What services are there?") were routed to clarify as designed; the clarify reply now lists example questions (owner choice; no routing change). Image `civic-services:phase8-2` rolled out by the owner (revision `civic-agent-00006-bts`, 100% traffic, same 25 variables, max 1); no warnings; owner token direct → 403 `gateway_required`.
 
+## Phase 9 — AgentOps, security and FinOps (in progress)
+
+Part 1, observability. Code: `observability/` (allowlisted JSON logs with
+trace fields, OpenTelemetry with the Cloud Trace exporter behind
+`TRACE_EXPORT=cloud`, per-turn token and BigQuery-bytes accounting); one
+`chat_turn` event per turn; `bq_query`, proposal audit and ingestion events.
+Tests: 445 passed (402 unit, 43 emulator).
+
+Cloud check (2026-12-14, read-only after owner Console steps: trace role
+for 3 service accounts, `phase9-1` on all four services, 6 UI turns):
+
+| Check | Result |
+|---|---|
+| Revisions | civic-agent 00007, civic-mcp 00003, civic-action 00005, civic-ingest-worker 00003, all `phase9-1` at 100%; trace settings on the three request services only |
+| Analytics trace `2b7b50f7…` (23 spans) | Gateway → civic-agent → workflow → router, planner, explainer (3 `generate_content`) → `execute_sql` with 3 BigQuery spans; civic-agent only, as designed; 12.2 s at the gateway, of which about 4.3 s was a cold start |
+| Lookup trace `1f6afbcc…` (24 spans) | civic-agent `invoke_node lookup` → `MCP send tools/call lookup_request` → civic-mcp `tools/call lookup_request` → 3 BigQuery spans; civic-mcp `bq_query` log under the same trace |
+| Proposal trace `8404befa…` (25 spans) | civic-agent `execute_tool propose_mock_ticket` → HTTP `POST` → civic-action `POST /proposals` (201); civic-action `proposal_created` log (`actor_kind` machine, state PENDING_APPROVAL) under the same trace |
+| Log correlation | Gateway request log, Cloud Run request logs and app JSON logs share `trace`; `chat_turn` fields hold no user ID, email or message text; `spanId` and `traceSampled` set |
+| Found | (1) The MCP SDK sends with `httpx2`, which the httpx instrumentation does not patch: spans join through the MCP message metadata, but civic-mcp's Cloud Run request log and `http_request` event got their own trace IDs. Fixed: `traceparent` added to the MCP client headers. (2) Lookup turns logged no `model_id` (the router's events carry no model version); now falls back to `GEMINI_MODEL`. Both fixed in `phase9-2` |
+| `phase9-2` on civic-agent (revision `civic-agent-00008-7q6`, owner, Console) | Lookup trace `53dac8bf…` (30 spans): each MCP call now shows civic-mcp's Cloud Run `/mcp` span and `POST /mcp` server span; all three civic-mcp request logs, its `http_request` events and `bq_query` share the trace; `chat_turn` has `model_id` |
+
+Local note: Cloudflare Gateway TLS inspection on the owner's machine made
+Node's fetch fail (`SELF_SIGNED_CERT_IN_CHAIN`; curl trusted the keychain);
+`NODE_OPTIONS=--use-system-ca npm run dev` fixed it. No cloud change.
+
 ## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
 Details in `docs/build-log.md`; design in
@@ -396,6 +424,11 @@ base agent can be inspected ✅.
       `idempotency_keys`)
 - [x] Phase 7: deployed entry point is `app/main.py` (ADR 0005)
 - [ ] Phase 9: exercise the real timeout paths and calibrate step and token limits
+- [x] Phase 9: deploy the MCP `traceparent` and `model_id` fixes (`phase9-2`,
+      civic-agent only) and confirm civic-mcp request logs join the trace (2026-12-14)
+- [ ] Phase 9: lower `TRACE_SAMPLE_RATIO` after the trace checks
+- [ ] Phase 9: evals (`evals/cases.jsonl`), threat model and runbook,
+      log-based metrics, dashboard, alerts, budgets, registry cleanup policy
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth
       because the CI variables/secrets do not exist yet; no GCP resources touched)

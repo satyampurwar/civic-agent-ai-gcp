@@ -1,0 +1,52 @@
+# API Gateway config for civic-api (OpenAPI 2.0, spec §12.1, ADR 0007).
+# Template only: render with scripts/render_openapi.py, which writes the
+# gitignored api/openapi.rendered.yaml for upload in the Console.
+# Only POST /chat is exposed; civic-mcp and civic-action stay off the gateway.
+swagger: "2.0"
+info:
+  title: civic-api
+  description: CivicAgent AI chat API (Identity Platform users only)
+  version: "1.0.0"
+schemes:
+  - https
+produces:
+  - application/json
+consumes:
+  - application/json
+securityDefinitions:
+  identity_platform:
+    authorizationUrl: ""
+    flow: implicit
+    type: oauth2
+    x-google-issuer: "https://securetoken.google.com/${PROJECT_ID}"
+    x-google-jwks_uri: "https://www.googleapis.com/service_accounts/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+    x-google-audiences: "${PROJECT_ID}"
+paths:
+  /chat:
+    post:
+      operationId: chat
+      summary: One chat turn for the signed-in user
+      security:
+        - identity_platform: []
+      x-google-backend:
+        address: "${AGENT_URL}/chat"
+        jwt_audience: "${AGENT_URL}"
+        path_translation: CONSTANT_ADDRESS
+        deadline: 60.0
+      parameters:
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+      responses:
+        "200":
+          description: Chat turn result
+        "401":
+          description: Missing or invalid Identity Platform token
+        "403":
+          description: User not allowed
+        "404":
+          description: Session not found for this user
+        "429":
+          description: Per-user rate limit exceeded

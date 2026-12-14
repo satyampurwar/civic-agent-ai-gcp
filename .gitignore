@@ -92,6 +92,9 @@ tools/a2a-inspector/
 tests/load_test/.results/*.html
 tests/load_test/.results/*.csv
 
+# Rendered API Gateway config (contains the real project ID and service URL)
+api/*.rendered.yaml
+
 # Frontend
 node_modules/
 **/node_modules

@@ -1261,3 +1261,53 @@ Prices (checked 2026-12-14, official pages): Gemini 3.1 Flash-Lite standard
 global $0.25 / $1.50 per 1M input / output tokens ($0.025 cached); Gemini
 Embedding 2 text $0.20 per 1M tokens; BigQuery on-demand $6.25 per TiB after
 1 TiB free per month.
+
+### Part 3: threat model and runbook (docs)
+
+- `architecture/security.md`: assets, actors, seven trust boundaries
+  (diagram), threats T1–T11 (direct and indirect prompt injection, tool
+  argument abuse, excessive agency, cross-user state, SQL exfiltration,
+  replay, secret leakage, public endpoints, poisoned source data, denial of
+  wallet). Each mitigation is marked tested (with the evidence), design, or
+  gap. Gaps recorded: approver is the same person as user A across two
+  identity systems; per-instance rate limit; no API Gateway quota; budgets
+  unverified and no alert policies yet; approver gcloud credential still on
+  the owner's machine; TLS-inspecting proxy on the owner's network; narrow
+  prompt-injection eval coverage; no Model Armor.
+- `docs/runbook.md`: first-look steps by trace ID, chat error codes,
+  degraded answers, model errors, approval codes, ingestion events, cold
+  starts, cost containment, credential exposure, rollback, tracing gaps.
+  Environment variable names and log strings checked against the code.
+
+### Part 4: monitoring and FinOps (owner, Console; verified read-only)
+
+- Log-based metrics: `civic_chat_turns` (labels status, route, error_code),
+  `civic_chat_latency`, `civic_input_tokens`, `civic_output_tokens`,
+  `civic_bq_bytes_billed` (label service), `civic_ingest_problems` (label
+  event). No data points yet; they count only entries written after creation.
+- Alerting: one email channel; four enabled PromQL policies (chat errors ≥ 3
+  in 10 min; any ingestion problem in 5 min; civic-agent p95 latency > 20 s
+  over 10 min; Cloud Run 5xx ≥ 3 in 10 min). Read through the Monitoring REST
+  API because `gcloud alpha/beta` components are not installed. Alerting is
+  free until September 2027, then $0.35 per metric reference per month.
+- Dashboard "CivicAgent": 7 tiles; Cloud Run charts populated.
+- Budgets: the planned $50 / $150 budgets do not exist. One budget is
+  present: ₹3,000 per month on the whole billing account, alerts at 50, 90
+  and 100 % of actual spend (owner-reported). Owner keeps it as the accepted
+  budget.
+- Artifact Registry cleanup (dry run): delete any tag state older than 7
+  days, keep the 5 most recent. Each build is an OCI index (tagged) plus two
+  untagged children (amd64 image and build attestation). Per the docs, tagged
+  versions cannot be deleted with immutable tags, and images referenced by a
+  parent manifest are never deleted, so the policy is a no-op here. Deployed
+  images are safe; old tags (`phase7a-*`, `phase7b-*`, `phase8-*`) need
+  manual deletion.
+- Firestore TTL on `expire_at` for `sessions`, `events` (database
+  `sessions`) and `idempotency_keys` (database `actions`): ACTIVE on recheck. Offset 0
+  is correct because the code writes the expiry time itself. Proposals,
+  audit events and tickets have no TTL.
+
+### Wrap-up
+
+- ADR 0008 (observability, evaluation and FinOps signals); observability and
+  alerting diagram and Phase 9 component rows in `architecture/system.md`.

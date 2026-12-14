@@ -19,7 +19,7 @@ credit balance, expiry, account email) belong in gitignored
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
-| 9 | AgentOps, security and FinOps | **In progress**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`/`phase9-2`; part 2 (32-case evaluation) cloud-tested, 32/32; threat model, metrics, alerts and budgets pending | 2026-12-14 (parts 1–2) | `dda8ea2`, `fb37ac3`, `f8e6683` |
+| 9 | AgentOps, security and FinOps | **Complete (gate)**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`/`phase9-2`; part 2 (32-case evaluation) cloud-tested, 32/32; part 3 threat model and runbook; part 4 metrics, alerts, dashboard, TTL and budget set up | 2026-12-14 (parts 1–4) | `dda8ea2`, `fb37ac3`, `f8e6683` |
 | 10 | Terraform and CI/CD | Not started | — | — |
 | 11 | Managed platform extensions | Not started | — | — |
 
@@ -65,7 +65,10 @@ Created by the owner in the Console; verified read-only by the agent.
 | `civic-gateway` (no project roles, no keys) with run.invoker on `civic-agent` only | Service account, Cloud Run service IAM | — | 2026-12-14 | 8 | Active | — |
 | API `civic-api`, config `civic-api-v1` (service account civic-gateway), gateway `civic-gw`, managed service `civic-api-<id>.apigateway.<PROJECT_ID>.cloud.goog` (enabled by owner) | API Gateway | us-central1 (config global) | 2026-12-14 | 8 | Config ACTIVE; gateway serving (no token → 401 `Jwt is missing`, malformed token → 401) | — |
 | roles/cloudtrace.agent for civic-agent, civic-mcp, civic-action | Project IAM bindings | — | 2026-12-14 | 9 | Active | — |
-| Image `civic-services:phase9-1` on all four services (revisions `civic-agent-00007`, `civic-mcp-00003`, `civic-action-00005`, `civic-ingest-worker-00003`); `TRACE_EXPORT=cloud`, `TRACE_SAMPLE_RATIO=1.0` on the three request services | Cloud Run revisions | us-central1 | 2026-12-14 | 9 | Active; sample ratio to be lowered after part 1 | — |
+| Image `civic-services:phase9-1` on all four services (revisions `civic-agent-00007`, `civic-mcp-00003`, `civic-action-00005`, `civic-ingest-worker-00003`); `TRACE_EXPORT=cloud`, `TRACE_SAMPLE_RATIO=1.0` on the three request services | Cloud Run revisions | us-central1 | 2026-12-14 | 9 | Superseded: civic-agent on `phase9-2`; `TRACE_SAMPLE_RATIO=0.1` on civic-agent 00009, civic-mcp 00004, civic-action 00006 | — |
+| Log-based metrics `civic_chat_turns`, `civic_chat_latency`, `civic_input_tokens`, `civic_output_tokens`, `civic_bq_bytes_billed`, `civic_ingest_problems`; email channel "CivicAgent alerts"; 4 PromQL alert policies (chat errors, ingestion problem, slow answers, server errors); dashboard "CivicAgent" (7 charts) | Cloud Logging / Monitoring | global | 2026-12-14 | 9 | Active (owner, Console; verified read-only) | — |
+| Cleanup policies `delete-older-than-7d` and `keep-5-most-recent` on `civic-images` | Artifact Registry | us-central1 | 2026-12-14 | 9 | Dry run; with immutable tags and every untagged version a child of a tagged index, nothing is deletable | — |
+| TTL on `expire_at`: `sessions` and `events` (database `sessions`), `idempotency_keys` (database `actions`) | Firestore TTL policies | us-central1 | 2026-12-14 | 9 | ACTIVE | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -250,7 +253,7 @@ Console steps 1–4 done by the owner (2026-12-14) and verified read-only; see t
 
 Local UI (owner, 2026-12-14): signed in as user A at 127.0.0.1:3000, chat through the gateway; analytics answer with real counts, trace IDs shown. Broad questions ("What services are there?") were routed to clarify as designed; the clarify reply now lists example questions (owner choice; no routing change). Image `civic-services:phase8-2` rolled out by the owner (revision `civic-agent-00006-bts`, 100% traffic, same 25 variables, max 1); no warnings; owner token direct → 403 `gateway_required`.
 
-## Phase 9 — AgentOps, security and FinOps (in progress)
+## Phase 9 — AgentOps, security and FinOps (complete)
 
 Part 1, observability. Code: `observability/` (allowlisted JSON logs with
 trace fields, OpenTelemetry with the Cloud Trace exporter behind
@@ -292,6 +295,21 @@ ticket count before and after, approval and replay checks, cost from
 
 Details and caveats in `docs/build-log.md` (refusals by routing account for
 5 of the passes; one run only).
+
+Part 3, threat model (`architecture/security.md`) and failure runbook
+(`docs/runbook.md`).
+
+Part 4, monitoring and FinOps (owner, Console; verified read-only
+2026-12-14):
+
+| Check | Result |
+|---|---|
+| Log-based metrics | 6 present; distributions extract `duration_ms`, `input_tokens`, `output_tokens`, `bq_bytes_billed`; data points confirmed for chat turns (labels route, status), latency and BigQuery bytes after new UI turns |
+| Alert policies | 4 enabled, 1 email channel each; PromQL: chat errors `increase(...{status="error"}[10m]) >= 3`; ingestion problems `[5m] > 0`; civic-agent p95 latency `[10m] > 20000` ms; Cloud Run 5xx `[10m] >= 3` |
+| Dashboard | "CivicAgent", 7 tiles; Cloud Run charts populated |
+| Budgets | Not the planned $50 / $150: one budget, ₹3,000 per month, all projects on the account, alerts at 50 / 90 / 100 % of actual spend; ₹8.92 spent so far (owner-reported). Accepted by the owner as the project budget |
+| Image cleanup | Dry run. Each build pushes an OCI index (tagged) with two untagged children (amd64 image, attestation). Cleanup never deletes tagged versions under immutable tags, nor images referenced by a parent, so the policy deletes nothing; old tags need manual deletion |
+| Firestore TTL | 3 policies ACTIVE (rechecked 2026-12-14); `expire_at` is written as the expiry time (sessions: last write + 7 days; idempotency keys: proposal expiry), so offset 0 is correct |
 
 ## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
@@ -447,8 +465,20 @@ base agent can be inspected ✅.
       civic-agent only) and confirm civic-mcp request logs join the trace (2026-12-14)
 - [x] Phase 9: lower `TRACE_SAMPLE_RATIO` to 0.1 (civic-agent 00009, civic-mcp 00004, civic-action 00006; 2026-12-14)
 - [x] Phase 9: evals (`evals/cases.jsonl`, live run 32/32, 2026-12-14)
-- [ ] Phase 9: threat model and runbook,
-      log-based metrics, dashboard, alerts, budgets, registry cleanup policy
+- [x] Phase 9: threat model (`architecture/security.md`) and failure runbook
+      (`docs/runbook.md`) (2026-12-14)
+- [x] Phase 9 part 4 (owner, Console): log-based metrics, dashboard, 4 alert
+      policies with an email channel, registry cleanup policy (dry run),
+      Firestore TTL policies (2026-12-14)
+- [x] Phase 9: budget decision — owner keeps the existing ₹3,000/month budget
+      (50/90/100 % of actual spend) as the accepted budget (2026-12-14)
+- [x] Phase 9: TTL policies ACTIVE (2026-12-14)
+- [x] Phase 9: ADR 0008 (observability, evaluation, FinOps signals) and
+      observability diagram in `architecture/system.md`
+- [x] Phase 9: log-based metrics receive data (chat turns by route analytics
+      and clarify, status ok; latency; BigQuery bytes from civic-agent; 2026-12-14)
+- [ ] Phase 9: delete old image tags manually if wanted (cleanup policy
+      cannot, immutable tags)
 - [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
       (set to `workflow_dispatch` only after the first push failed at WIF auth
       because the CI variables/secrets do not exist yet; no GCP resources touched)

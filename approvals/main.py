@@ -12,12 +12,10 @@ mock ticket document in the same Firestore transaction.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 import re
 import time
-import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -37,6 +35,7 @@ from approvals.auth import (
     verify_human,
     verify_machine,
 )
+from observability import log_event, server_span, setup_logging, setup_tracing
 
 logger = logging.getLogger("civic.action")
 
@@ -124,22 +123,24 @@ def error_response(request: Request, status: int, code: str) -> JSONResponse:
 
 @app.middleware("http")
 async def trace_requests(request: Request, call_next):
-    request.state.trace_id = uuid.uuid4().hex
     started = time.monotonic()
-    try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception("unhandled error trace_id=%s", request.state.trace_id)
-        response = error_response(request, 500, "internal_error")
-    response.headers["X-Trace-Id"] = request.state.trace_id
-    logger.info(
-        "%s %s status=%s trace_id=%s latency_ms=%d",
-        request.method,
-        request.url.path,
-        response.status_code,
-        request.state.trace_id,
-        (time.monotonic() - started) * 1000,
-    )
+    with server_span(request.headers, f"{request.method} {request.url.path}") as tid:
+        request.state.trace_id = tid
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("unhandled error")
+            response = error_response(request, 500, "internal_error")
+        response.headers["X-Trace-Id"] = tid
+        log_event(
+            logger,
+            "http_request",
+            trace_id=tid,
+            http_method=request.method,
+            path=request.url.path,
+            http_status=response.status_code,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
     return response
 
 
@@ -174,16 +175,17 @@ def human_caller(
     return verify_human(request.app.state.auth, authorization)
 
 
-def audit_log(request: Request, event: str, proposal_id: str, actor: str) -> None:
-    logger.info(
-        json.dumps(
-            {
-                "event": event,
-                "proposal_id": proposal_id,
-                "actor": actor,
-                "trace_id": request.state.trace_id,
-            }
-        )
+def audit_log(
+    request: Request, event: str, proposal_id: str, caller: Principal, state: str
+) -> None:
+    """Operational log line; the full audit record (with actor) is in Firestore."""
+    log_event(
+        logger,
+        event,
+        trace_id=request.state.trace_id,
+        proposal_id=proposal_id,
+        actor_kind=caller.kind,
+        approval_state=state,
     )
 
 
@@ -208,7 +210,13 @@ def create_proposal(
         ttl_s=state.ttl_s,
     )
     if created:
-        audit_log(request, "proposal_created", proposal["proposal_id"], caller.subject)
+        audit_log(
+            request,
+            "proposal_created",
+            proposal["proposal_id"],
+            caller,
+            proposal["state"],
+        )
     return JSONResponse(
         status_code=201 if created else 200,
         content={**proposal_view(proposal), "trace_id": request.state.trace_id},
@@ -261,7 +269,8 @@ def decide(
             request,
             f"proposal_{proposal['state'].lower()}",
             proposal_id,
-            caller.subject,
+            caller,
+            proposal["state"],
         )
     return {
         **proposal_view(proposal),
@@ -276,9 +285,11 @@ if __name__ == "__main__":
     from dotenv import load_dotenv
 
     load_dotenv()
-    logging.basicConfig(level=logging.INFO)
+    setup_logging()
+    setup_tracing("civic-action")
     uvicorn.run(
         app,
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "8082")),
+        log_config=None,
     )

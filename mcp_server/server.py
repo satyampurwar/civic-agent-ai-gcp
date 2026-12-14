@@ -13,14 +13,19 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from typing import Annotated, Any, Literal
 
 import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 from pydantic import Field
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from mcp_server import bigquery
+from observability import log_event, server_span, setup_logging, setup_tracing
+
+logger = logging.getLogger("civic.mcp")
 
 REQUEST_ID = re.compile(r"^\d{8,9}$")
 AGENCY = re.compile(r"^[A-Z]{2,6}$")
@@ -149,18 +154,50 @@ async def get_agency_summary(
     return {"status": "ok", "agency": agency, **rows[0], **_context()}
 
 
-def main() -> None:
-    from dotenv import load_dotenv
+class TraceRequests(BaseHTTPMiddleware):
+    """Request span (continuing the agent's `traceparent`) and access log."""
 
-    load_dotenv()
-    logging.basicConfig(level=logging.INFO)
-    mcp.run(
-        "streamable-http",
-        host=os.environ.get("HOST", "127.0.0.1"),
-        port=int(os.environ.get("PORT", "8081")),
+    async def dispatch(self, request, call_next):
+        started = time.monotonic()
+        name = f"{request.method} {request.url.path}"
+        with server_span(request.headers, name) as trace_id:
+            response = await call_next(request)
+            log_event(
+                logger,
+                "http_request",
+                trace_id=trace_id,
+                http_method=request.method,
+                path=request.url.path,
+                http_status=response.status_code,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+        return response
+
+
+def http_app(host: str):
+    app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
+        host=host,
+    )
+    app.add_middleware(TraceRequests)
+    return app
+
+
+def main() -> None:
+    import uvicorn
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    setup_logging()
+    setup_tracing("civic-mcp")
+    host = os.environ.get("HOST", "127.0.0.1")
+    uvicorn.run(
+        http_app(host),
+        host=host,
+        port=int(os.environ.get("PORT", "8081")),
+        log_config=None,
     )
 
 

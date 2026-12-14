@@ -5,7 +5,10 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FIRST_PARTY = {"app", "approvals", "mcp_server", "ingestion", "frontend", "scripts"}
+FIRST_PARTY = {p.parent.name for p in ROOT.glob("*/__init__.py")} | {
+    "frontend",
+    "scripts",
+}
 
 
 def copied_packages() -> set[str]:

@@ -31,13 +31,13 @@ PORTAL = "https://portal.311.nyc.gov"
 CLARIFY_MESSAGE = (
     "Could you say a bit more? I answer one specific question at a time, "
     "for example:\n"
-    "- How a service works: \"What is the minimum hot water temperature?\" "
-    "or \"How do I report a pothole?\"\n"
-    "- Request counts: \"How many noise complaints were there per borough?\"\n"
-    "- One request by its 8-digit number: \"What is the status of request "
-    "63577994?\"\n"
-    "- A mock complaint for review: \"Draft a complaint about a pothole at "
-    "5th Ave and 23rd St.\""
+    '- How a service works: "What is the minimum hot water temperature?" '
+    'or "How do I report a pothole?"\n'
+    '- Request counts: "How many noise complaints were there per borough?"\n'
+    '- One request by its 8-digit number: "What is the status of request '
+    '63577994?"\n'
+    '- A mock complaint for review: "Draft a complaint about a pothole at '
+    '5th Ave and 23rd St."'
 )
 UNSUPPORTED_MESSAGE = (
     "I can only help with NYC 311 services: how services work, request counts, "

@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from functools import cache
 
+from observability.logs import log_event
+
 logger = logging.getLogger("civic.mcp")
 
 JOB_LABELS = {"app": "civic-agent", "component": "mcp"}
@@ -95,8 +97,14 @@ def run(sql: str, params: list, config: Config, bq) -> list[dict]:
         )
         estimated = dry.total_bytes_processed
         if estimated is None or estimated > config.max_bytes:
-            logger.warning(
-                "over budget query_hash=%s estimated=%s", query_hash, estimated
+            log_event(
+                logger,
+                "bq_query_rejected",
+                logging.WARNING,
+                tool_name="mcp",
+                query_hash=query_hash,
+                error_code="over_budget",
+                bq_bytes_processed=estimated,
             )
             raise QueryError("over_budget")
         started = time.monotonic()
@@ -120,14 +128,15 @@ def run(sql: str, params: list, config: Config, bq) -> list[dict]:
         raise QueryError("permission_denied") from exc
     except gexc.GoogleAPICallError as exc:
         raise QueryError("query_failed") from exc
-    logger.info(
-        "mcp query_hash=%s job_id=%s bytes_processed=%s bytes_billed=%s "
-        "duration_ms=%d rows=%d",
-        query_hash,
-        job.job_id,
-        job.total_bytes_processed,
-        job.total_bytes_billed,
-        (time.monotonic() - started) * 1000,
-        len(rows),
+    log_event(
+        logger,
+        "bq_query",
+        tool_name="mcp",
+        query_hash=query_hash,
+        bq_job_id=job.job_id,
+        bq_bytes_processed=job.total_bytes_processed,
+        bq_bytes_billed=job.total_bytes_billed,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        rows=len(rows),
     )
     return [{k: _jsonable(v) for k, v in row.items()} for row in rows]

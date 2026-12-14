@@ -20,6 +20,8 @@ from functools import cache
 
 from app.schemas.analytics import TABLE_PLACEHOLDER, SqlPlan
 from app.security.sql_validator import SqlRejected, validate_readonly_sql
+from observability.logs import log_event
+from observability.usage import record_bigquery
 
 logger = logging.getLogger("civic.analytics")
 
@@ -124,7 +126,15 @@ def execute(sql: str, config: AnalyticsConfig, client, params=()) -> dict:
         raise AnalyticsError("query_invalid", retryable=True) from exc
     estimated = dry.total_bytes_processed
     if estimated is None or estimated > config.max_bytes:
-        logger.warning("over budget query_hash=%s estimated=%s", query_hash, estimated)
+        log_event(
+            logger,
+            "bq_query_rejected",
+            logging.WARNING,
+            tool_name="analytics",
+            query_hash=query_hash,
+            error_code="over_budget",
+            bq_bytes_processed=estimated,
+        )
         raise AnalyticsError("over_budget")
 
     started = time.monotonic()
@@ -158,15 +168,18 @@ def execute(sql: str, config: AnalyticsConfig, client, params=()) -> dict:
         "coverage": config.coverage,
         "bytes_processed": job.total_bytes_processed,
     }
-    logger.info(
-        "analytics query_hash=%s job_id=%s bytes_processed=%s bytes_billed=%s "
-        "duration_ms=%d rows=%d",
-        query_hash,
-        job.job_id,
-        job.total_bytes_processed,
-        job.total_bytes_billed,
-        (time.monotonic() - started) * 1000,
-        len(result["rows"]),
+    record_bigquery(job.job_id, job.total_bytes_billed)
+    log_event(
+        logger,
+        "bq_query",
+        tool_name="analytics",
+        query_hash=query_hash,
+        bq_job_id=job.job_id,
+        bq_bytes_processed=job.total_bytes_processed,
+        bq_bytes_billed=job.total_bytes_billed,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        rows=len(result["rows"]),
+        snapshot_id=config.snapshot_id,
     )
     return result
 

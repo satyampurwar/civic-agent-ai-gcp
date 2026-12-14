@@ -25,6 +25,7 @@ COPY app ./app
 COPY approvals ./approvals
 COPY mcp_server ./mcp_server
 COPY ingestion ./ingestion
+COPY observability ./observability
 
 ENV PATH="/code/.venv/bin:$PATH" \
     PYTHONPATH=/code \

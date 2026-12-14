@@ -8,6 +8,7 @@ from app.services.rag import (
     validate,
 )
 from app.services.retrieval import Hit
+from observability.usage import start_turn
 
 
 def hit(n, text="Report a noisy neighbor."):
@@ -67,7 +68,20 @@ def test_answer_question_parses_structured_output():
     class Models:
         def generate_content(self, model, contents, config):
             assert config.response_schema is ModelAnswer
-            return SimpleNamespace(parsed=parsed, text=None)
+            return SimpleNamespace(
+                parsed=parsed,
+                text=None,
+                model_version="m-001",
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=120,
+                    candidates_token_count=30,
+                    thoughts_token_count=None,
+                    cached_content_token_count=None,
+                ),
+            )
 
+    usage = start_turn()
     result = answer_question(SimpleNamespace(models=Models()), "m", "q?", [hit(1)])
     assert not result.abstained and result.citations[0].chunk_id == "svc-1-vabc-c000"
+    assert (usage.model_calls, usage.input_tokens, usage.output_tokens) == (1, 120, 30)
+    assert usage.model_id() == "m-001"

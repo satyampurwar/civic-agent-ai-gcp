@@ -6,6 +6,7 @@
 !approvals/
 !mcp_server/
 !ingestion/
+!observability/
 
 **/.adk
 **/__pycache__

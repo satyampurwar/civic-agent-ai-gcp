@@ -1,6 +1,7 @@
 """HTTP API tests: real workflow graph, scripted model, local test identity."""
 
 import asyncio
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +9,7 @@ from scripted import ScriptedModel, install
 
 from app import main
 from app.agents import nodes
+from observability import session_hash
 
 USER_A = {"X-Test-User": "local-test-user-a"}
 USER_B = {"X-Test-User": "local-test-user-b"}
@@ -208,6 +210,43 @@ def test_knowledge_answer_has_citations_and_no_router_output(
     assert citation["retrieved_at"].endswith("+00:00")
     assert body["trace_id"] == response.headers["X-Trace-Id"]
     assert body["proposal_id"] is None
+
+
+def turn_events(caplog) -> list[dict]:
+    return [
+        r.civic_fields
+        for r in caplog.records
+        if getattr(r, "civic_fields", {}).get("event") == "chat_turn"
+    ]
+
+
+def test_each_turn_logs_one_event_without_identity_or_text(
+    client, monkeypatch, knowledge_backend, caplog
+):
+    caplog.set_level(logging.INFO, logger="civic.api")
+    install(monkeypatch, ScriptedModel({"route": "knowledge", "reason": "rule"}))
+    body = chat(client, "Minimum hot water temperature?").json()
+    [event] = turn_events(caplog)
+    assert event["trace_id"] == body["trace_id"]
+    assert event["route"] == "knowledge" and event["status"] == "ok"
+    assert event["citations"] == 1
+    assert event["session_hash"] == session_hash(body["session_id"])
+    text = repr(event)
+    assert "local-test-user-a" not in text and "hot water" not in text.lower()
+    assert body["session_id"] not in text
+
+
+def test_failed_turn_is_logged_with_its_error_code(client, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="civic.api")
+    monkeypatch.setattr(main, "CHAT_DEADLINE_S", 0.01)
+
+    async def slow(*args, **kwargs):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(main, "run_turn", slow)
+    assert chat(client, "help").status_code == 504
+    [event] = turn_events(caplog)
+    assert (event["status"], event["error_code"]) == ("error", "deadline_exceeded")
 
 
 def test_proposal_returns_id_status_and_note(client, monkeypatch, fake_action_service):

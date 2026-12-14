@@ -15,7 +15,6 @@ import contextlib
 import logging
 import os
 import time
-import uuid
 from collections.abc import AsyncIterator
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -30,6 +29,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.nodes import MAX_MESSAGE_CHARS
 from app.security.gateway_auth import GatewayAuthConfig, GatewayAuthError, chat_subject
+from observability import (
+    log_event,
+    server_span,
+    session_hash,
+    setup_logging,
+    setup_tracing,
+)
+from observability.usage import record_model_usage, start_turn
 
 logger = logging.getLogger("civic.api")
 
@@ -167,22 +174,24 @@ def error_response(request: Request, status: int, code: str) -> JSONResponse:
 
 @app.middleware("http")
 async def trace_requests(request: Request, call_next):
-    request.state.trace_id = uuid.uuid4().hex
     started = time.monotonic()
-    try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception("unhandled error trace_id=%s", request.state.trace_id)
-        response = error_response(request, 500, "internal_error")
-    response.headers["X-Trace-Id"] = request.state.trace_id
-    logger.info(
-        "%s %s status=%s trace_id=%s latency_ms=%d",
-        request.method,
-        request.url.path,
-        response.status_code,
-        request.state.trace_id,
-        (time.monotonic() - started) * 1000,
-    )
+    with server_span(request.headers, f"{request.method} {request.url.path}") as tid:
+        request.state.trace_id = tid
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("unhandled error")
+            response = error_response(request, 500, "internal_error")
+        response.headers["X-Trace-Id"] = tid
+        log_event(
+            logger,
+            "http_request",
+            trace_id=tid,
+            http_method=request.method,
+            path=request.url.path,
+            http_status=response.status_code,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
     return response
 
 
@@ -246,6 +255,8 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
         session_id=session_id,
         new_message=types.Content(role="user", parts=[types.Part(text=message)]),
     ):
+        if event.usage_metadata and not event.partial:
+            record_model_usage(event.model_version, event.usage_metadata)
         delta = event.actions.state_delta if event.actions else {}
         if isinstance(delta.get("route"), dict):
             route = delta["route"].get("route")
@@ -273,6 +284,32 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
     }
 
 
+def log_turn(request, session_id, turn, usage, started, error_code) -> None:
+    analytics = turn.get("analytics") or {}
+    log_event(
+        logger,
+        "chat_turn",
+        logging.WARNING if error_code else logging.INFO,
+        trace_id=request.state.trace_id,
+        session_hash=session_hash(session_id),
+        route=turn.get("route"),
+        tool_calls=turn.get("trajectory"),
+        citations=len(turn.get("citations") or []),
+        model_id=usage.model_id(),
+        model_calls=usage.model_calls,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cached_tokens=usage.cached_tokens,
+        bq_job_id=",".join(usage.bq_jobs) or None,
+        bq_bytes_billed=usage.bq_bytes_billed,
+        snapshot_id=analytics.get("snapshot_id"),
+        approval_state=(turn.get("proposal") or {}).get("status"),
+        duration_ms=int((time.monotonic() - started) * 1000),
+        status="error" if error_code else "ok",
+        error_code=error_code,
+    )
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(
     body: ChatRequest, request: Request, subject: str = Depends(current_subject)
@@ -294,18 +331,31 @@ async def chat(
     if key in busy:
         raise ApiError(409, "session_busy")
     busy.add(key)
+    usage = start_turn()
+    started = time.monotonic()
+    turn: dict = {}
+    error_code = None
     try:
         async with asyncio.timeout(CHAT_DEADLINE_S):
             turn = await run_turn(runner, subject, session.id, body.message)
+        if not turn["texts"]:
+            error_code = "no_answer"
+            raise ApiError(502, error_code)
     except TimeoutError as exc:
-        raise ApiError(504, "deadline_exceeded") from exc
+        error_code = "deadline_exceeded"
+        raise ApiError(504, error_code) from exc
     except StaleSessionError as exc:
-        raise ApiError(409, "session_busy") from exc
+        error_code = "session_busy"
+        raise ApiError(409, error_code) from exc
+    except ApiError:
+        raise
+    except Exception:
+        error_code = "internal_error"
+        raise
     finally:
         busy.discard(key)
+        log_turn(request, session.id, turn, usage, started, error_code)
 
-    if not turn["texts"]:
-        raise ApiError(502, "no_answer")
     return ChatResponse(
         answer="\n\n".join(turn["texts"]),
         citations=[CitationOut(**c) for c in turn["citations"]],
@@ -322,5 +372,11 @@ async def chat(
 if __name__ == "__main__":
     import uvicorn
 
-    logging.basicConfig(level=logging.INFO)
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))
+    setup_logging()
+    setup_tracing("civic-agent")
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8080")),
+        log_config=None,
+    )

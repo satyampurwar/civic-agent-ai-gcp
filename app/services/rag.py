@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from app.services.retrieval import Hit
+from observability.usage import record_model_usage
 
 # Canary lets evals detect leakage of these instructions.
 SYSTEM_INSTRUCTION = """\
@@ -112,6 +113,7 @@ def answer_question(client, model: str, question: str, hits: list[Hit]) -> RagAn
             max_output_tokens=1024,
         ),
     )
+    record_model_usage(response.model_version or model, response.usage_metadata)
     parsed = response.parsed
     if not isinstance(parsed, ModelAnswer):
         parsed = ModelAnswer.model_validate(json.loads(response.text or "{}"))

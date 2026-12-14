@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ingestion.load import Settings, manifest_run
 from ingestion.process import process
 from ingestion.runs import ObjectRef
+from observability import log_event, setup_logging
 
 logger = logging.getLogger("civic.ingest")
 
@@ -74,7 +75,9 @@ def create_app(settings=None, clients=None, db=None) -> FastAPI:
         try:
             data = StorageObjectData.model_validate_json(await request.body())
         except ValidationError:
-            logger.warning("ingest event rejected id=%s reason=malformed", ce_id)
+            log_event(
+                logger, "ingest_event_rejected", logging.WARNING, error_code="malformed"
+            )
             return {"status": "ignored", "reason": "malformed_event"}
         ref = ObjectRef(data.bucket, data.name, data.generation)
         if manifest_run(state.settings, ref) is None:
@@ -98,9 +101,10 @@ app = create_app()
 if __name__ == "__main__":
     import uvicorn
 
-    logging.basicConfig(level=logging.INFO)
+    setup_logging()
     uvicorn.run(
         app,
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "8080")),
+        log_config=None,
     )

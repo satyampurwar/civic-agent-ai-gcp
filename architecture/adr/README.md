@@ -17,3 +17,5 @@ Additional:
 - Event-driven ingestion — [0006](0006-event-driven-ingestion.md), accepted
 - API Gateway and Identity Platform —
   [0007](0007-api-gateway-and-identity-platform.md), accepted
+- Observability, evaluation and FinOps signals —
+  [0008](0008-observability-and-evaluation.md), accepted

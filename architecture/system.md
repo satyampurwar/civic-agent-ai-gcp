@@ -18,6 +18,9 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Event-driven ingestion (`ingestion/worker.py`, `load.py`, `runs.py`) | cloud-tested (Phase 7B): Eventarc trigger → private Cloud Run `civic-ingest-worker` as civic-ingest; manifest-last runs, leased run ledger in the `ingestion` database, duplicate and quarantine paths checked (ADR 0006) |
 | API Gateway `civic-gw` (`api/openapi.yaml`), Identity Platform email/password | cloud-tested (Phase 8): gateway-only civic-agent, two users, cross-user session 404, direct calls refused |
 | Local Next.js UI (`frontend/`) | local-tested build and route guards (Phase 8); never deployed |
+| Observability (`observability/`): allowlisted JSON logs, Cloud Trace across services, per-turn usage accounting | cloud-tested (Phase 9, ADR 0008) |
+| Log-based metrics, dashboard, 4 alert policies, Firestore TTL | cloud-tested setup (Phase 9, owner, Console); no alert has fired yet |
+| End-to-end evaluation (`evals/cases.jsonl`, `scripts/eval_cases.py`) | cloud-tested (Phase 9): 32/32 through the gateway |
 | Everything else | planned |
 
 Deployment and identity: ADR 0005. One image runs all three services; every
@@ -168,6 +171,36 @@ sequenceDiagram
     S->>F: create ticket tkt-hash(id), proposal EXECUTED v2, audit event
     S-->>H: EXECUTED + ticket ID (replays return the same ticket)
 ```
+
+## Observability and alerting (Phase 9, as built)
+
+[ADR 0008](adr/0008-observability-and-evaluation.md). Trace sampling 0.1;
+logs are written for every turn.
+
+```mermaid
+flowchart LR
+    GW[API Gateway] -- traceparent --> A[civic-agent]
+    A -- traceparent header --> M[civic-mcp]
+    A -- traceparent via httpx --> S[civic-action]
+    W[civic-ingest-worker]
+    A & M & S --> TR[Cloud Trace: spans]
+    A & M & S & W --> LG[Cloud Logging: allowlisted JSON + request logs, joined by trace ID]
+    LG --> LM[6 log-based metrics]
+    CR[Cloud Run metrics: requests, latency, instances] --> D[Dashboard CivicAgent]
+    LM --> D
+    LM --> AL[Alert policies: chat errors, ingestion problems]
+    CR --> AL2[Alert policies: 5xx, p95 latency]
+    AL & AL2 --> E[Email channel: owner]
+    B[Billing budget ₹3,000/month: 50/90/100 %] --> E2[Billing email: owner]
+    EV[scripts/eval_cases.py] -- 32 cases through the gateway --> GW
+    EV -. cost by trace ID .-> LG
+```
+
+## Security and operations
+
+Threat model (trust boundaries, assets, threats T1–T11 with tested
+mitigations and known gaps): [security.md](security.md). Failure runbook:
+[../docs/runbook.md](../docs/runbook.md).
 
 ## Key decisions
 

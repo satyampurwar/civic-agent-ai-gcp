@@ -19,6 +19,10 @@ import uuid
 import httpx
 import pytest
 
+# Importing `app` builds the root agent, which reads its model from the
+# environment. Emulator tests never call the model.
+os.environ.setdefault("GEMINI_MODEL", "emulator-test-model")
+
 JAVA_HOMEBREW = "/opt/homebrew/opt/openjdk/bin"
 
 

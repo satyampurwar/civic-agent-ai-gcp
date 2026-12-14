@@ -18,7 +18,7 @@ credit balance, expiry, account email) belong in gitignored
 | 5 | Safe SQL and MCP | **Complete (local-tested)**; `civic-agent` denied-query and MCP auth-failure tests deferred to Phase 7 | 2026-12-11 | `c61edf2`, `070ea55`, `727c7cd`, `c8d2e4a` |
 | 6 | Firestore, auth and approvals | **Complete (local-tested; cloud-tested isolation; local-only identity milestone)** | 2026-12-11 | `60fdd1b`, `6cdbdfb`, `33e3629`, `b97a630` |
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
-| 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | uncommitted |
+| 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
 | 9 | AgentOps, security and FinOps | Not started | — | — |
 | 10 | Terraform and CI/CD | Not started | — | — |
 | 11 | Managed platform extensions | Not started | — | — |

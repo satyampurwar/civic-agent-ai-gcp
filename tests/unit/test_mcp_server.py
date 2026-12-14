@@ -174,6 +174,8 @@ def test_client_requires_server_to_list_the_tool(mcp_in_process):
 def test_client_sends_an_id_token_for_the_mcp_origin(monkeypatch):
     import httpx2
     from mcp.shared import _httpx_utils
+    from opentelemetry import trace
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
     from app.services import service_auth
 
@@ -181,6 +183,7 @@ def test_client_sends_an_id_token_for_the_mcp_origin(monkeypatch):
 
     def deny(request: httpx2.Request) -> httpx2.Response:
         seen.append((str(request.url), request.headers.get("Authorization")))
+        seen.append(request.headers.get("traceparent"))
         return httpx2.Response(403, text="Forbidden")
 
     monkeypatch.setenv("SERVICE_AUTH", "google_id_token")
@@ -193,13 +196,17 @@ def test_client_sends_an_id_token_for_the_mcp_origin(monkeypatch):
             headers=headers, transport=httpx2.MockTransport(deny)
         ),
     )
-    with pytest.raises(McpCallError) as err:
+    parent = SpanContext(
+        trace_id=0xABC, span_id=0xDEF, is_remote=False, trace_flags=TraceFlags(1)
+    )
+    with trace.use_span(NonRecordingSpan(parent)), pytest.raises(McpCallError) as err:
         asyncio.run(REAL_CALL_TOOL("lookup_request", {"request_id": "123"}))
     assert err.value.code == "unavailable"
     assert seen[0] == (
         "https://civic-mcp-x.a.run.app/mcp",
         "Bearer token-for:https://civic-mcp-x.a.run.app",
     )
+    assert seen[1] == f"00-{0xABC:032x}-{0xDEF:016x}-01"
 
 
 def test_client_reports_tool_errors(mcp_in_process):

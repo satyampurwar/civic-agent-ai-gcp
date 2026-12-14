@@ -256,7 +256,8 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
         new_message=types.Content(role="user", parts=[types.Part(text=message)]),
     ):
         if event.usage_metadata and not event.partial:
-            record_model_usage(event.model_version, event.usage_metadata)
+            model = event.model_version or os.environ.get("GEMINI_MODEL")
+            record_model_usage(model, event.usage_metadata)
         delta = event.actions.state_delta if event.actions else {}
         if isinstance(delta.get("route"), dict):
             route = delta["route"].get("route")

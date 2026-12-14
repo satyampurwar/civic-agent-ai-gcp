@@ -59,9 +59,11 @@ async def _http_target(stack: contextlib.AsyncExitStack) -> Any:
         return url
     from mcp.client.streamable_http import streamable_http_client
     from mcp.shared._httpx_utils import create_mcp_http_client
+    from opentelemetry import propagate
 
     token = await service_auth.id_token(service_auth.audience_for(url))
-    http = await stack.enter_async_context(
-        create_mcp_http_client(headers={"Authorization": f"Bearer {token}"})
-    )
+    # The MCP SDK uses httpx2, which the httpx instrumentation does not patch.
+    headers = {"Authorization": f"Bearer {token}"}
+    propagate.inject(headers)
+    http = await stack.enter_async_context(create_mcp_http_client(headers=headers))
     return streamable_http_client(url, http_client=http)

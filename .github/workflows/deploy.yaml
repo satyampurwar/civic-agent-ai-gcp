@@ -1,0 +1,112 @@
+name: Deploy (dev)
+
+# Manual only. The WIF provider issues credentials solely to a
+# workflow_dispatch run of this file on main in this repository, so pull
+# requests and other workflows cannot deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      services:
+        description: Space-separated Cloud Run services to roll to the new image
+        required: true
+        default: civic-agent civic-mcp civic-action civic-ingest-worker
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yaml
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/civic-images/civic-services
+      SERVICES: ${{ inputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check service names
+        run: |
+          for s in $SERVICES; do
+            case "$s" in
+              civic-agent|civic-mcp|civic-action|civic-ingest-worker) ;;
+              *) echo "unknown service: $s"; exit 1 ;;
+            esac
+          done
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build and push
+        id: build
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          tag="git-${GITHUB_SHA::12}"
+          docker build --platform linux/amd64 -t "$IMAGE:$tag" .
+          docker push "$IMAGE:$tag"
+          digest=$(gcloud artifacts docker images describe "$IMAGE:$tag" --format='value(image_summary.digest)')
+          echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+          echo "Image: $IMAGE:$tag ($digest)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Cloud Run only moves traffic once the new revision passes its startup
+      # probe; a failed revision leaves traffic on the old one.
+      - name: Deploy
+        id: deploy
+        env:
+          REF: ${{ steps.build.outputs.ref }}
+        run: |
+          : > previous.txt
+          for s in $SERVICES; do
+            prev=$(gcloud run services describe "$s" --region "$REGION" --format='value(status.latestReadyRevisionName)')
+            echo "$s $prev" >> previous.txt
+            gcloud run services update "$s" --region "$REGION" --image "$REF" --quiet
+            # Undo any traffic pin left by an earlier rollback.
+            gcloud run services update-traffic "$s" --region "$REGION" --to-latest --quiet
+            echo "$s: $prev -> $(gcloud run services describe "$s" --region "$REGION" --format='value(status.latestReadyRevisionName)')" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Smoke test
+        env:
+          GATEWAY_HOST: ${{ vars.GATEWAY_HOST }}
+        run: |
+          fail=0
+          for s in $SERVICES; do
+            read -r ready created traffic url < <(gcloud run services describe "$s" --region "$REGION" \
+              --format='value(status.latestReadyRevisionName,status.latestCreatedRevisionName,status.traffic[0].percent,status.url)')
+            [ "$ready" = "$created" ] && [ "$traffic" = "100" ] || { echo "$s: not serving the new revision"; fail=1; }
+            # Private service: an unauthenticated call must be refused.
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url/")
+            [ "$code" = "403" ] || [ "$code" = "404" ] || { echo "$s: unauthenticated call returned $code"; fail=1; }
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://$GATEWAY_HOST/chat" -H 'Content-Type: application/json' -d '{}')
+          [ "$code" = "401" ] || { echo "gateway without token returned $code, want 401"; fail=1; }
+          exit $fail
+
+      - name: Roll back
+        if: failure() && steps.deploy.outcome != 'skipped'
+        run: |
+          [ -s previous.txt ] || exit 0
+          while read -r s prev; do
+            [ -n "$prev" ] || continue
+            gcloud run services update-traffic "$s" --region "$REGION" --to-revisions "$prev=100" --quiet
+            echo "Rolled back $s to $prev" >> "$GITHUB_STEP_SUMMARY"
+          done < previous.txt

@@ -130,12 +130,38 @@ deliveries keep failing.
 - Check **IAM & Admin → Audit logs** (Admin Activity) for IAM or service
   changes in the window. Data Access logs are not enabled.
 
+## Deploy a new image
+
+1. Push the change to `main` and wait for **Actions → CI** to pass.
+2. **Actions → Deploy (dev) → Run workflow**, branch `main`; choose the
+   services (default all four) (**owner approval**).
+3. The run summary lists the image tag and digest and each service's
+   previous and new revision. Afterwards check `terraform plan` (no
+   changes) and, if behaviour changed, run `scripts/eval_cases.py`.
+
+| Deploy failure | Likely cause | Response |
+|---|---|---|
+| Auth step: `unauthorized_client` or `Permission 'iam.serviceAccounts.getAccessToken' denied` | Not a manual run of `deploy.yaml` on main, repository variables wrong, or the WIF condition or `workloadIdentityUser` binding changed | Re-run from main; compare variables with `terraform output` and the provider condition |
+| Build and push: `denied` | `civic-deployer` lost `artifactregistry.writer`, or the `git-<sha>` tag already exists (immutable tags; a rebuilt image has a different digest) | `terraform plan` shows missing grants; to re-deploy the same commit, push a new commit (or roll traffic by hand) |
+| Deploy: `iam.serviceaccounts.actAs` denied | Missing `serviceAccountUser` on the runtime account | Restore through Terraform |
+| Deploy: revision not ready | Startup crash (env var, image) | Traffic stays on the old revision; read the revision's logs |
+| Smoke test failed | New revision not serving 100 %, a service answering unauthenticated calls, or the gateway not returning 401 | The workflow moves traffic back; read the step log before re-deploying |
+
 ## Roll back a bad revision
 
 1. **Cloud Run → service → Revisions** → select the last good revision →
-   **Manage traffic** → 100% to it (**owner approval**).
+   **Manage traffic** → 100% to it (**owner approval**). A failed pipeline
+   smoke test does this automatically for every service it deployed.
 2. Confirm with a lookup turn and the `chat_turn` log (`revision` field).
-3. Rolling back an image does not roll back Firestore or BigQuery data.
+3. The next pipeline deploy sends traffic to the latest revision again.
+4. Rolling back an image does not roll back Firestore or BigQuery data.
+
+## Infrastructure drift
+
+`cd infrastructure/terraform/dev && terraform plan -var-file=dev.tfvars`
+should report no changes. If it shows a Console edit, either copy it into
+the config or let the owner apply the plan to undo it; never apply a plan
+that replaces or destroys resources without review.
 
 ## Tracing or logging gaps
 

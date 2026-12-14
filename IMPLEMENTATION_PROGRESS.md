@@ -20,7 +20,7 @@ credit balance, expiry, account email) belong in gitignored
 | 7 | Cloud deployment and event ingestion | **7A complete (cloud-tested)**: three private Cloud Run services, service-to-service ID tokens, end-to-end approval flow. **7B complete (cloud-tested)**: Eventarc → private ingestion worker, manifest-last runs, leased run ledger; duplicate, re-upload and quarantine verified | 2026-12-12 | `4db99fc`, `4da3836`, `74d257e`, `8a0db94`, `ed88784` |
 | 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
 | 9 | AgentOps, security and FinOps | **Complete (gate)**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`/`phase9-2`; part 2 (32-case evaluation) cloud-tested, 32/32; part 3 threat model and runbook; part 4 metrics, alerts, dashboard, TTL and budget set up | 2026-12-14 (parts 1–4) | `dda8ea2`, `fb37ac3`, `f8e6683` |
-| 10 | Terraform and CI/CD | Not started | — | — |
+| 10 | Terraform and CI/CD | **Complete (gate)**: 75 existing resources imported into Terraform with GCS state, no drift; credential-free CI green on GitHub; manual WIF deploy rolled all four services and passed its smoke test | 2026-12-14 | `346833e`, `c865a1c`, `2eeb915` |
 | 11 | Managed platform extensions | Not started | — | — |
 
 ## GCP resources created
@@ -69,6 +69,12 @@ Created by the owner in the Console; verified read-only by the agent.
 | Log-based metrics `civic_chat_turns`, `civic_chat_latency`, `civic_input_tokens`, `civic_output_tokens`, `civic_bq_bytes_billed`, `civic_ingest_problems`; email channel "CivicAgent alerts"; 4 PromQL alert policies (chat errors, ingestion problem, slow answers, server errors); dashboard "CivicAgent" (7 charts) | Cloud Logging / Monitoring | global | 2026-12-14 | 9 | Active (owner, Console; verified read-only) | — |
 | Cleanup policies `delete-older-than-7d` and `keep-5-most-recent` on `civic-images` | Artifact Registry | us-central1 | 2026-12-14 | 9 | Dry run; with immutable tags and every untagged version a child of a tagged index, nothing is deletable | — |
 | TTL on `expire_at`: `sessions` and `events` (database `sessions`), `idempotency_keys` (database `actions`) | Firestore TTL policies | us-central1 | 2026-12-14 | 9 | ACTIVE | — |
+| `<PROJECT_ID>-tfstate` (Standard, uniform access, public access prevention, versioning: 5 newer / 7 days noncurrent, 7-day soft delete) | Cloud Storage bucket (Terraform state) | us-central1 | 2026-12-14 | 10 | Active; 169 KB state at `civic-agent/dev` | — |
+| Security Token Service API | API enablement | — | 2026-12-14 | 10 | Enabled | — |
+| `civic-deployer` (no keys, no project roles); run.developer on the 4 services, serviceAccountUser on civic-agent, civic-mcp, civic-action, civic-ingest, artifactregistry.writer on `civic-images` | Service account and resource-level IAM | — | 2026-12-14 | 10 | Active; in Terraform | — |
+| WIF pool `github`, provider `github-actions` (condition: repository and owner IDs, main, `workflow_dispatch`, `deploy.yaml`); workloadIdentityUser on `civic-deployer` for the repository-ID principal set | Workload Identity Federation | global | 2026-12-14 | 10 | ACTIVE; in Terraform | — |
+| All Phase 1–9 resources above except the project, billing, APIs, Identity Platform, data and Eventarc's subscription | Terraform import (62 resources) | — | 2026-12-14 | 10 | Managed by Terraform; alert channel renamed "CivicAgent alerts (owner)" | — |
+| Image `civic-services:git-2eeb91513e9b` on all four services (civic-agent 00010, civic-mcp 00005, civic-action 00007, civic-ingest-worker 00004) | Cloud Run revisions (pipeline deploy) | us-central1 | 2026-12-14 | 10 | Serving 100 % | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -89,6 +95,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-12 | Phase 7B Steps 1–3 (two BigQuery dry runs, not billed; about 40 Agent Retrieval GETs; 1 Cloud Storage metadata read; image `phase7b-1`, only changed layers pushed; no new resources, no embeddings) | not yet reported (expected < $0.01) | — | — | Script output; check Billing → Reports after 24 h |
 | 2026-12-14 | Phase 9 part 1 (image `phase9-1`; 6 traced UI turns: 3 analytics, 2 lookups, 1 proposal; 14 flash-lite calls, 7,789 input and 1,044 output tokens by the `chat_turn` logs; 5 BigQuery queries, all 0 bytes billed (cached results); about 140 spans to Cloud Trace) | not yet reported (expected < $0.01; Cloud Trace ingestion free up to 2.5M spans/month) | — | — | `chat_turn` and `bq_query` logs; check Billing → Reports after 24 h |
 | 2026-12-14 | Phase 9 part 2 eval run (32 turns: 68 flash-lite calls, 49,094 input and 4,721 output tokens; 80 MiB billed by the agent plus 70 MiB by 7 reference queries; a few dozen Firestore reads and 4 proposals, 1 ticket) | not yet reported ($0.0199 at list price by the run's own accounting; BigQuery within the free tier) | — | — | `evals/results/e2e_877446e7a20d8294_20261214T081259Z.json`; check Billing → Reports after 24 h |
+| 2026-12-14 | Phase 10 (state bucket, 169 KB; two Terraform applies, API reads only; 3 GitHub Actions runs, about 14 runner minutes on GitHub's included minutes; one image push, registry now 331 MB in total; four cold revisions at min 0; no model calls, no BigQuery queries) | not yet reported (expected $0.00: storage under free allowances, STS free) | — | — | `gcloud artifacts repositories describe`, `gcloud storage du`, GitHub job timings; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B cloud test (worker at min 0, about 30 s of request time; 6 BigQuery jobs: 2 loads (free), 4 queries at 20 MiB billed each, 80 MiB in total; about 60 Agent Retrieval reads; a few dozen Firestore operations; ~130 KB in Cloud Storage; 0 embeddings; image `phase7b-2` push) | not yet reported (expected < $0.01; BigQuery within the free tier) | — | — | BigQuery job metadata, worker logs; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
@@ -311,6 +318,29 @@ Part 4, monitoring and FinOps (owner, Console; verified read-only
 | Image cleanup | Dry run. Each build pushes an OCI index (tagged) with two untagged children (amd64 image, attestation). Cleanup never deletes tagged versions under immutable tags, nor images referenced by a parent, so the policy deletes nothing; old tags need manual deletion |
 | Firestore TTL | 3 policies ACTIVE (rechecked 2026-12-14); `expire_at` is written as the expiry time (sessions: last write + 7 days; idempotency keys: proposal expiry), so offset 0 is correct |
 
+## Phase 10 — Terraform and CI/CD (complete)
+
+Details in `docs/build-log.md`; design in
+`architecture/adr/0009-terraform-import-and-cicd.md`; commands in
+`infrastructure/terraform/README.md`. Owner made the state bucket, the
+deploy identity and the GitHub settings in the Console and GitHub UI, ran
+both applies from saved plans and dispatched the deploy; the agent wrote
+the code and checked read-only.
+
+| Done criterion (spec §14) | Result |
+|---|---|
+| Reproducible plan, no duplicates, no ACL or conditional IAM overwritten | 75 resources imported (62 + 13), 0 created, 0 destroyed; dataset ACLs kept with the authorized view; IAM non-authoritative; `plan` no changes after each apply and after the deploy |
+| Remote state in a restricted bucket, ignored locally | GCS backend, versioning, soft delete, public access prevention; `backend.hcl`, `dev.tfvars`, `tfplan`, state gitignored |
+| CI green | GitHub CI on `2eeb915`: ruff, 453 unit, 43 emulator, frontend build, terraform validate; no cloud credentials |
+| CD with short-lived credentials, restricted repo and branch | WIF token for `civic-deployer` (0 keys, 0 secrets); condition on repository and owner IDs, main, `workflow_dispatch`, `deploy.yaml`; restriction verified by configuration, not by a refused run |
+| Build, digest, private deploy, smoke, rollback | `git-2eeb91513e9b` by digest to 4 services; smoke passed; rollback path present, not exercised |
+| Deployment evidence recorded | Revisions, digest, audit log entries, no-drift plan (build log) |
+
+Not met or limited: the pipeline does not run the critical eval; no
+environment reviewers or branch protection (GitHub Free, private repo);
+WIF sign-ins not in audit logs (Data Access logs off); `firebase-adminsdk-fbsvc`
+Token Creator gap (T12).
+
 ## Phase 7B — event-driven ingestion (complete, cloud-tested)
 
 Details in `docs/build-log.md`; design in
@@ -386,7 +416,7 @@ base agent can be inspected ✅.
 ## Pending tasks
 
 - [ ] Owner: create `.cursorignore` (agent write was blocked by Cursor permissions)
-- [ ] Owner: install Terraform before Phase 10 (`brew install hashicorp/tap/terraform`)
+- [x] Owner: install Terraform before Phase 10 (1.17.3)
 - [x] Owner: start Docker Desktop before Phase 7 image builds
 - [x] Phase 1: create named gcloud configuration `civic-agent` for the project account
 - [x] Phase 1: `gcloud auth application-default login` with the project account
@@ -417,15 +447,17 @@ base agent can be inspected ✅.
       fix); re-upload confirmed no warning (2026-12-12)
 - [ ] Phase 7B: optional dead-letter topic for the Eventarc subscription
       (redeliveries currently stop after the 24 h retention)
-- [ ] Phase 10: Terraform must import the Eventarc-managed subscription to
-      keep the 600 s ack deadline
+- [x] Phase 10: Eventarc-managed subscription left out of Terraform so its
+      600 s ack deadline is kept; re-set by hand if the trigger is recreated
+      (Terraform README)
 - [ ] Revoke the approver's gcloud credential when Phase 8 replaces Google
       tokens; optionally delete unused images `phase7a-1` … `phase7a-3`
 - [x] Phase 3: services content is from 2013–2019; code appends a freshness note to every answer
 - [ ] Phase 9: calibrate a retrieval score threshold (unanswerable top-1 up to 0.706 vs
       answerable from 0.748); use an independent judge or human spot checks for
       groundedness; test an injected chunk that outranks real evidence; grow the gold set
-- [ ] Review scaffold Terraform and GitHub workflows for IAM/cost before Phase 10
+- [x] Review scaffold Terraform and GitHub workflows for IAM/cost before
+      Phase 10 (replaced and deleted, 2026-12-14)
 - [x] Phase 5: replace the analytics stub and `get_request_counts` with the
       validated BigQuery path (2026-12-11)
 - [x] Phase 5: bytes billed for the 4 Step 2 queries recorded from Job history
@@ -479,6 +511,18 @@ base agent can be inspected ✅.
       and clarify, status ok; latency; BigQuery bytes from civic-agent; 2026-12-14)
 - [ ] Phase 9: delete old image tags manually if wanted (cleanup policy
       cannot, immutable tags)
-- [ ] Phase 10: restore the `push` trigger in `.github/workflows/staging.yaml`
-      (set to `workflow_dispatch` only after the first push failed at WIF auth
-      because the CI variables/secrets do not exist yet; no GCP resources touched)
+- [x] Phase 10: `staging.yaml` deleted with the scaffold; CI runs on push
+      without credentials, deploys are manual (2026-12-14)
+- [x] Phase 10: Terraform import (75 resources), GCS state, CI and WIF
+      deploy verified; ADR 0009 (2026-12-14)
+- [ ] Owner review: `firebase-adminsdk-fbsvc` has project-level Token
+      Creator (can impersonate `civic-deployer`); remove or scope only after
+      checking Identity Platform does not need it
+- [ ] Optional: run `scripts/eval_cases.py` after deploys that change
+      behaviour (the pipeline smoke test does not run the eval)
+- [ ] Optional: exercise the pipeline rollback once and a refused WIF token
+      from a non-main ref
+- [ ] Optional: enable Data Access audit logs for STS/IAM Credentials to
+      log WIF sign-ins (small log cost)
+- [ ] Later: remove the no-op `import` blocks from
+      `infrastructure/terraform/dev/imports.tf`

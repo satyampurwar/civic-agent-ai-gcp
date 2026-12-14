@@ -37,8 +37,7 @@ spending much of the trial budget. Installed versions: `google-adk` 2.15.1,
   route and error code; latency; input and output tokens; BigQuery bytes
   billed; ingestion problems), one dashboard and four PromQL alert policies
   (chat errors, Cloud Run 5xx, civic-agent p95 latency, ingestion problems)
-  to one email channel. Created by the owner in the Console; not in
-  Terraform yet.
+  to one email channel. Created by the owner in the Console.
 - **Evaluation:** `evals/cases.jsonl` (32 labelled cases covering journeys
   U1–U7) run through the real gateway by `scripts/eval_cases.py`. Grading
   is deterministic, with no model judge: expected route and tools, citation
@@ -77,9 +76,8 @@ spending much of the trial budget. Installed versions: `google-adk` 2.15.1,
 - With sampling at 0.1, most turns have logs but no spans; the runbook
   starts from logs.
 - Log-based metrics only count entries written after they were created.
-- Monitoring resources were created by hand; recreating the project needs
-  the Console steps in `docs/build-log.md` until they are added to
-  Terraform.
+- Monitoring resources were created by hand; Phase 10 imported them into
+  Terraform (ADR 0009).
 - Alerting is free until September 2027, then $0.35 per metric reference
   per month (four references here).
 - Gaps (see `architecture/security.md`): no alert on token or byte volume,

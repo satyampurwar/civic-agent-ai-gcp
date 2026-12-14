@@ -19,3 +19,5 @@ Additional:
   [0007](0007-api-gateway-and-identity-platform.md), accepted
 - Observability, evaluation and FinOps signals —
   [0008](0008-observability-and-evaluation.md), accepted
+- Terraform by import, credential-free CI, manual WIF deploy —
+  [0009](0009-terraform-import-and-cicd.md), accepted

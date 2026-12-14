@@ -21,6 +21,9 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Observability (`observability/`): allowlisted JSON logs, Cloud Trace across services, per-turn usage accounting | cloud-tested (Phase 9, ADR 0008) |
 | Log-based metrics, dashboard, 4 alert policies, Firestore TTL | cloud-tested setup (Phase 9, owner, Console); no alert has fired yet |
 | End-to-end evaluation (`evals/cases.jsonl`, `scripts/eval_cases.py`) | cloud-tested (Phase 9): 32/32 through the gateway |
+| Terraform `infrastructure/terraform/dev/` (75 imported resources, GCS state) | cloud-tested (Phase 10, ADR 0009): no drift after import and after a pipeline deploy |
+| GitHub Actions CI (`ci.yaml`, no cloud credentials) | cloud-tested (Phase 10): green on GitHub |
+| Manual deploy through WIF (`deploy.yaml`, `civic-deployer`) | cloud-tested (Phase 10): one run on main, four services rolled, smoke test passed |
 | Everything else | planned |
 
 Deployment and identity: ADR 0005. One image runs all three services; every
@@ -196,9 +199,30 @@ flowchart LR
     EV -. cost by trace ID .-> LG
 ```
 
+## Infrastructure and delivery (Phase 10, as built)
+
+[ADR 0009](adr/0009-terraform-import-and-cicd.md). Terraform owns
+configuration; the deploy workflow owns images.
+
+```mermaid
+flowchart LR
+    PR[Push or pull request to main] --> CI[ci.yaml: ruff, unit, emulator, frontend, terraform validate; no cloud credentials]
+    OW[Owner: Run workflow on main] --> DP[deploy.yaml]
+    DP --> CI2[ci.yaml again]
+    CI2 --> OIDC[GitHub OIDC token]
+    OIDC -- repo and owner IDs, main, workflow_dispatch, deploy.yaml --> WIF[WIF pool github / provider github-actions]
+    WIF -- 1 h token --> SA[civic-deployer: run.developer on 4 services, actAs runtime SAs, registry writer]
+    SA --> AR[(Artifact Registry civic-images: git-sha tag)]
+    SA --> CR[Cloud Run: 4 services updated by digest]
+    CR --> SM{Smoke: 100 % on new revision, 403/404 unauthenticated, gateway 401}
+    SM -- fail --> RB[Traffic back to previous revisions]
+    TF[Owner: terraform plan / apply tfplan] --> ST[(GCS state bucket, versioned)]
+    TF --> GCP[IAM, data, Cloud Run config, Eventarc, gateway, monitoring]
+```
+
 ## Security and operations
 
-Threat model (trust boundaries, assets, threats T1–T11 with tested
+Threat model (trust boundaries, assets, threats T1–T12 with tested
 mitigations and known gaps): [security.md](security.md). Failure runbook:
 [../docs/runbook.md](../docs/runbook.md).
 
@@ -211,6 +235,8 @@ mitigations and known gaps): [security.md](security.md). Failure runbook:
 - **Action policy service**: machine identity may only propose; a separately
   verified human approver approves. Self-approval is rejected.
 - **Separate service accounts** per workload; no service account keys.
+- **Terraform by import** with remote state; deploys only through a manual
+  workflow that authenticates with Workload Identity Federation.
 - **Cloud Run first** for the stable demo; Agent Runtime, A2A and Model Armor
   are P1 thin slices.
 
@@ -220,5 +246,6 @@ Generated with `agents-cli` 1.17.0 (`agent-starter-pack create -a adk -d cloud_r
 `adk_python` base template, Cloud Run target, in-memory sessions, GitHub Actions
 CI/CD, `service_account` Cloud Run identity, region `us-central1`. It provides
 `app/agent.py` (`root_agent`, `app`), `app/fast_api_app.py` (ADK FastAPI + A2A
-routes), `Dockerfile`, `deployment/terraform/` and `.github/workflows/`. These
-are unreviewed for IAM/cost and must not be applied before Phase 10 review.
+routes), `Dockerfile`, `deployment/terraform/` and `.github/workflows/`. Phase
+10 deleted the scaffold Terraform and workflows and replaced them with
+`infrastructure/terraform/dev/`, `ci.yaml` and `deploy.yaml` (ADR 0009).

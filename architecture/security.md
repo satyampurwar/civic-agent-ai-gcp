@@ -1,7 +1,7 @@
 # CivicAgent AI — Threat Model
 
-Scope: the deployed lab (Phases 1–9) as built on 2026-12-14. Source of truth
-for the design: `implementation.md` §13.3 and ADRs 0001–0007. This is a
+Scope: the deployed lab (Phases 1–10) as built on 2026-12-14. Source of truth
+for the design: `implementation.md` §13.3 and ADRs 0001–0009. This is a
 portfolio lab on public NYC data, not a production city service: no
 compliance certification or tenant isolation is claimed beyond what the
 tests below show.
@@ -32,6 +32,8 @@ attacked directly), **gap** (known weakness, accepted or pending).
 | Owner / operator | Trusted, Owner role | Console, gcloud, all services through Cloud Run IAM |
 | Model (Gemini) | Untrusted output | Only what the workflow code passes on |
 | Source content (NYC Open Data, archived pages) | Untrusted data | Raw bucket through the ingestion worker |
+| GitHub Actions deploy run (`civic-deployer` through WIF) | Trusted only for a manual run of `deploy.yaml` on main | Image push to `civic-images`; new revisions and traffic on the four services |
+| Pull request or fork code in CI | Untrusted | GitHub runner only; no cloud credentials |
 
 ## Trust boundaries
 
@@ -248,6 +250,41 @@ flowchart LR
   configured; no alert on token or byte volume; the budget is a single
   ₹3,000 per month alert at 50/90/100 % (alerts only; it does not stop spend).
 
+### T12. Compromised delivery pipeline or infrastructure change
+
+- No service account keys for CI/CD: the deploy job gets a 1-hour token
+  through WIF; CI has no Google credentials at all. The repository has no
+  secrets; configuration is in repository variables. — tested (Phase 10:
+  0 keys on `civic-deployer`, 0 repository secrets)
+- The WIF provider only accepts tokens for this repository's and owner's
+  numeric IDs, `refs/heads/main`, `workflow_dispatch` and
+  `deploy.yaml@refs/heads/main`; pull requests, other branches and other
+  workflows cannot get a Google token. — design (condition verified
+  read-only; no negative run attempted)
+- `civic-deployer` can update only the four services, act as their runtime
+  accounts and write images; no project roles, no IAM admin, no data
+  access. — tested (IAM read-back, Phase 10)
+- Actions pinned to commit SHAs; checkout does not persist the token;
+  default workflow token is read-only and fork pull request workflows are
+  off in the repository's Actions settings. — design (settings checked,
+  Phase 10)
+- Deploys are by image digest; a failed smoke test moves traffic back to
+  the previous revisions. — tested (success path only, Phase 10)
+- Terraform: `deletion_policy = "PREVENT"` on data and identity resources,
+  non-authoritative IAM, saved plans reviewed and applied by the owner;
+  state in a private versioned bucket. — tested (no-drift plans, Phase 10)
+- Gap: `firebase-adminsdk-fbsvc` has project-level Token Creator and could
+  mint tokens for any service account, including `civic-deployer`,
+  bypassing the WIF condition. No user-managed keys; owner review pending.
+- Gap: no branch protection or required reviewers (not available for
+  private repositories on GitHub Free); anyone with write access can push
+  to main and dispatch a deploy. Only the owner has write access.
+- Gap: WIF token exchanges are Data Access audit logs, which are off, so
+  federated sign-ins are not logged; service changes by `civic-deployer`
+  are (Admin Activity).
+- Gap: the pipeline does not run the critical eval; no image signing or
+  vulnerability scanning (registry scanning off).
+
 ## Defence-in-depth summary
 
 | Control | Enforced by | Independent of the model |
@@ -258,6 +295,7 @@ flowchart LR
 | Whether a ticket is created | civic-action approver check, version and hash, transaction | Yes |
 | Who sees which state | UID-keyed sessions, database-conditioned IAM | Yes |
 | What the answer may cite | Citation subset check, trusted metadata | Yes |
+| Who can deploy | WIF attribute condition, deployer's resource-scoped roles | Yes |
 
 ## Not in scope or not built
 

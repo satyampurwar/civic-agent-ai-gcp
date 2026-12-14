@@ -1311,3 +1311,99 @@ Embedding 2 text $0.20 per 1M tokens; BigQuery on-demand $6.25 per TiB after
 
 - ADR 0008 (observability, evaluation and FinOps signals); observability and
   alerting diagram and Phase 9 component rows in `architecture/system.md`.
+
+## Phase 10 — Terraform and CI/CD (complete, cloud-tested, 2026-12-14)
+
+Owner decisions: import the existing resources (no recreation), GCS remote
+state, credential-free CI plus a manual WIF deploy, delete the scaffold.
+Console and GitHub UI steps by the owner; code, plans and read-only checks
+by the agent. Design: ADR 0009.
+
+### Terraform (`infrastructure/terraform/dev/`)
+
+- Terraform 1.17.3; `google` and `google-beta` 8.12.0 pinned, lock file
+  with hashes for `linux_amd64` and `darwin_arm64`. Schemas checked with
+  `terraform providers schema` before writing resources.
+- Bootstrap (owner, Console): state bucket `<PROJECT_ID>-tfstate`,
+  us-central1, Standard, uniform access, public access prevention
+  enforced, versioning (5 newer versions, noncurrent deleted after 7 days),
+  7-day soft delete. Verified read-only: only legacy project bindings, which
+  only the owner holds.
+- First plan generated with `-generate-config-out`, then rewritten by hand
+  (`for_each` maps for service accounts, IAM, datasets, databases, services
+  and alert policies). Fixes found while planning: generated
+  `default_table_expiration_ms = 0` is invalid (removed); the API Gateway
+  config's `gateway_config` is not returned by the API and forced a
+  replacement (ignored); the OpenAPI template rendered with `templatefile`
+  matches the deployed config byte for byte.
+- Apply 1 (owner, saved plan): `62 imported, 0 added, 23 changed, 0
+  destroyed`. 22 of the 23 changes only set `deletion_policy = "PREVENT"`
+  in state; one renamed the alert email channel to "CivicAgent alerts
+  (owner)" so the account address is not in the config. Cloud Run revisions
+  unchanged (civic-agent 00009, civic-mcp 00004, civic-action 00006,
+  civic-ingest-worker 00003). Re-plan: no changes.
+- Apply 2 (owner, saved plan, deploy identity from `cicd.tf`): `13
+  imported, 0 added, 1 changed, 0 destroyed` (the change: `deletion_policy`
+  on `civic-deployer`). Re-plan: no changes.
+- Not managed (README "Managed by hand"): project, billing and budget, API
+  enablement, Identity Platform, the state bucket, data, Eventarc's Pub/Sub
+  subscription (600 s ack deadline set by hand), Google-managed accounts,
+  GitHub variables.
+
+### Deploy identity (owner, Console and GitHub UI; verified read-only)
+
+- Enabled the Security Token Service API. Created `civic-deployer` (no
+  keys), pool `github`, provider `github-actions` (issuer
+  `https://token.actions.githubusercontent.com`, 5 attribute mappings,
+  condition on repository and owner numeric IDs, `refs/heads/main`,
+  `workflow_dispatch`, `deploy.yaml@refs/heads/main`); pool and provider
+  ACTIVE.
+- Grants: run.developer on the four services; serviceAccountUser on
+  civic-agent, civic-mcp, civic-action, civic-ingest (not civic-gateway or
+  civic-eventarc); artifactregistry.writer on `civic-images`;
+  workloadIdentityUser for the repository-ID principal set only. No project
+  roles.
+- GitHub: 5 repository variables, 0 secrets; default workflow permissions
+  read-only; fork pull request workflows off. Environment required
+  reviewers and branch protection are not available for private
+  repositories on GitHub Free.
+- Found: `firebase-adminsdk-fbsvc` holds project-level Token Creator (added
+  by Firebase), so it can mint tokens for any service account, including
+  `civic-deployer`. No user-managed keys. Recorded as a gap (T12); not
+  changed.
+
+### Workflows
+
+- `ci.yaml` (push and pull request to main, manual, reusable): python
+  (`uv sync --locked`, ruff check and format, 453 unit tests), emulator
+  (Temurin 25, Firestore emulator, 43 tests), frontend (Node 24, `npm ci`,
+  lint, typecheck, build), terraform (`fmt -check`, `init -backend=false`,
+  `validate`). No Google credentials. actionlint clean.
+- `deploy.yaml` (manual, main only): reruns CI; WIF auth; build and push
+  `git-<sha12>`; deploy each service by digest and record the previous
+  revision; smoke test; traffic back to previous revisions on failure.
+- Deleted: `pr_checks.yaml`, `staging.yaml`, `deploy-to-prod.yaml` and
+  `deployment/terraform/` (cicd, single-project, shared).
+
+### Runs on GitHub (2026-12-14)
+
+| Run | Result |
+|---|---|
+| CI on push `c865a1c` | python, frontend, terraform passed; emulator failed: importing `app` needs `GEMINI_MODEL`, which came from the local `.env`. Fixed in `2eeb915` (placeholder in `tests/emulator/conftest.py`, as the unit tests do); verified first in a clean copy with no `.env` or credentials (43 passed) |
+| CI on push `2eeb915` | All 4 jobs passed (453 unit, 43 emulator tests) |
+| Deploy (dev), manual on main at `2eeb915`, 4 min 50 s | CI jobs passed; deploy job: every step passed, "Roll back" skipped |
+
+Deploy evidence (read-only):
+
+| Check | Result |
+|---|---|
+| Image | `civic-services:git-2eeb91513e9b`, digest `sha256:d1d8a151…`; all four services reference the digest |
+| Revisions (100 % traffic) | civic-agent 00009 → 00010, civic-mcp 00004 → 00005, civic-action 00006 → 00007, civic-ingest-worker 00003 → 00004; latest ready = latest created |
+| Runtime identity and scaling | Unchanged: own service account per service, min 0 / max 1 |
+| Smoke test | Exit 0: new revisions serving, unauthenticated calls refused, gateway 401 without a token |
+| Audit logs (Admin Activity) | `civic-deployer`: 8 `ReplaceService` (image, then traffic, per service), 8 actAs checks, 1 access token for the Docker push; all OK. The WIF token exchange is not logged (Data Access logs off) |
+| Errors | No Cloud Run ERROR logs after the deploy |
+| Terraform | `plan`: no changes (images ignored by design) |
+
+The application code deployed is the same as `phase9-2` (only docs, CI and
+Terraform changed); the critical eval was not re-run.

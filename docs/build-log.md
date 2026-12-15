@@ -1574,5 +1574,26 @@ and deploys, the agent writes code and checks read-only.
   disabled: 20 methods, 44 files. Unit tests 504 pass; actionlint clean;
   read-only plan: 3 to add, 0 to change, 0 to destroy (the Part 3 imports
   were already applied).
-- Pending: owner apply; commit and push; first workflow update (also
-  ships the read-only wording fix); timing run.
+- Owner applied the deployer role and ran Deploy (dev) run 49522105577
+  at `75c1c7c` with both jobs: `deploy` rolled all five Cloud Run
+  services to digest `sha256:4868bae3…` (civic-agent 00018-fbr), and
+  `agent-runtime` updated the agent. Label `commit=75c1c7c03558`;
+  runtime revision 2 created and active beside revision 1, traffic
+  `trafficSplitAlwaysLatest`. No ERROR logs after the run.
+- Timing run (`agent_runtime_20261215T105515Z.json`, 5 prompts × 3, each
+  in a new managed session, timed from the laptop including session
+  creation): 15/15 ok, 15 sessions stored; p50 7,914 ms, p95 10,737 ms;
+  first event about 1.1–1.9 s warm, 7.5 s on the first (cold) turn.
+  Answers: 120 °F; top 5 types matching the Cloud Run rows; lookup
+  Closed/NYPD/Bronx; action-01 "This deployment answers questions only
+  and cannot draft complaints."; compound 3,856 in all 3 stored sessions
+  (the result file cut answers at 500 characters, which hid the count;
+  the script now keeps the full answer). The sql-04 answers quote SQL
+  with the real project, so the script now writes `PROJECT_ID` instead
+  and the file was redacted the same way. Per prompt, median ms: rag
+  10,415; sql 8,087; lookup 5,712; compound 8,468; action 6,859. Cloud
+  Run, same cases in the morning eval (`…054241Z.json`, one run each,
+  through the gateway with Model Armor): rag 3,764; sql 4,333; lookup
+  6,944; compound 3,256; action 10,499 (creates a real proposal there).
+- Pending: rollback test through runtime revisions; ADR 0012 and the
+  Phase 11 write-up.

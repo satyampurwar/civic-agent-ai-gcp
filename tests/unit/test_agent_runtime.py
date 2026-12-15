@@ -162,6 +162,17 @@ def test_comparison_prompts_come_from_the_eval_cases():
     assert all(p["question"] for p in prompts)
 
 
+def test_answers_are_redacted_before_they_are_written():
+    sql = "FROM `123456789012.serving.request_analytics` and `my-proj.curated.x`"
+    assert query.redact(sql + " my-proj", "my-proj") == (
+        "FROM `PROJECT_ID.serving.request_analytics` and "
+        "`PROJECT_ID.curated.x` PROJECT_ID"
+    )
+    assert query.redact("Request 63577994 is Closed.", "my-proj") == (
+        "Request 63577994 is Closed."
+    )
+
+
 def test_summary_reports_p50_p95_and_stored_sessions():
     turns = [
         {"total_ms": ms, "error": None, "session_events": 3}

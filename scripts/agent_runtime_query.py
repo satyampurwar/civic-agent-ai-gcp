@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import math
 import os
+import re
 import statistics
 import sys
 import time
@@ -52,6 +53,14 @@ def summarize(turns: list[dict]) -> dict:
     }
 
 
+def redact(text: str, project: str) -> str:
+    """Answers quote SQL with the real project; result files are committed."""
+    text = re.sub(
+        r"`[^`.\s]+\.(raw|curated|serving|evaluation)\.", r"`PROJECT_ID.\1.", text
+    )
+    return text.replace(project, "PROJECT_ID") if project else text
+
+
 def event_texts(event: dict) -> list[str]:
     parts = (event.get("content") or {}).get("parts") or []
     return [p["text"] for p in parts if p.get("text")]
@@ -76,7 +85,7 @@ async def ask(agent, prompt: dict) -> dict:
             user_id=USER_ID, session_id=session["id"]
         )
         turn["session_events"] = len(stored.get("events") or [])
-        turn["answer"] = texts[-1][:500] if texts else ""
+        turn["answer"] = texts[-1] if texts else ""
     except Exception as exc:  # recorded per turn so one failure does not hide the rest
         turn.update(
             total_ms=int((time.perf_counter() - started) * 1000),
@@ -124,6 +133,8 @@ def main() -> int:
 
     started = dt.datetime.now(dt.UTC)
     turns = asyncio.run(run(agent, args.runs))
+    for turn in turns:
+        turn["answer"] = redact(turn["answer"], os.environ["GOOGLE_CLOUD_PROJECT"])
     result = {
         "run": {
             "started_at": started.isoformat(timespec="seconds"),

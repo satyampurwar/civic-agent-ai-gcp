@@ -1,0 +1,228 @@
+{
+  "run": {
+    "started_at": "2026-12-15T10:55:15+00:00",
+    "runs": 3,
+    "prompts": [
+      "rag-01",
+      "sql-04",
+      "lookup-01",
+      "compound-01",
+      "action-01"
+    ],
+    "note": "first turn of run 1 may be a cold start"
+  },
+  "summary": {
+    "turns": 15,
+    "ok": 15,
+    "p50_ms": 7914,
+    "p95_ms": 10737,
+    "max_ms": 10737,
+    "sessions_stored": 15
+  },
+  "turns": [
+    {
+      "id": "rag-01",
+      "first_event_ms": 7499,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 10415,
+      "session_events": 5,
+      "answer": "Hot water must be provided 365 days per year at a constant minimum temperature of 120 degrees Fahrenheit.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Residential Heat and Hot Water Requirements](https://www1.nyc.gov/nyc-resources/service/1815/service) (`svc-1815-v26682466f15b-c000`)\n- [Heat or Hot Water Complaint](https://www1.nyc.gov/nyc-resources/service/1813/service) (`svc-181",
+      "run": 1
+    },
+    {
+      "id": "sql-04",
+      "first_event_ms": 1269,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "analytics_planner",
+        "analytics_explainer"
+      ],
+      "error": null,
+      "total_ms": 8087,
+      "session_events": 8,
+      "answer": "| complaint_type | request_count |\n|---|---|\n| Noise - Residential | 30254 |\n| HEAT/HOT WATER | 14994 |\n| Illegal Parking | 9745 |\n| Blocked Driveway | 3297 |\n| UNSANITARY CONDITION | 2226 |\n\nAssumptions:\n- The query counts all records regardless of status.\n- The top 5 are determined by the total count of each complaint_type across the entire dataset.\n\nSQL:\n```sql\nSELECT `complaint_type`, COUNT(*) AS `request_count` FROM `PROJECT_ID.serving.request_analytics` GROUP BY `complaint_type` ORDER BY",
+      "run": 1
+    },
+    {
+      "id": "lookup-01",
+      "first_event_ms": 1329,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 5712,
+      "session_events": 5,
+      "answer": "Request 63577994: Noise - Residential in Bronx, handled by NYPD. Created 2025-01-01 00:00:12, closed 2025-01-02 17:05:54. Status in the data snapshot: Closed (snapshot 877446e7a20d8294, requests created 2025-01-01 to 2025-01-07; not live status). For current status, visit https://portal.311.nyc.gov.",
+      "run": 1
+    },
+    {
+      "id": "compound-01",
+      "first_event_ms": 1301,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 8468,
+      "session_events": 10,
+      "answer": "You can report a heat or hot water complaint for a residential building. Before filing, try to resolve the issue with your landlord, managing agent, or superintendent. If you are a NYCHA resident, contact the NYCHA Customer Contact Center. For public schools, report the issue to the Department of Education.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Heat or Hot Water Complaint](",
+      "run": 1
+    },
+    {
+      "id": "action-01",
+      "first_event_ms": 1432,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "proposal_specialist"
+      ],
+      "error": null,
+      "total_ms": 7882,
+      "session_events": 8,
+      "answer": "This deployment answers questions only and cannot draft complaints.",
+      "run": 1
+    },
+    {
+      "id": "rag-01",
+      "first_event_ms": 1594,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 7695,
+      "session_events": 5,
+      "answer": "Hot water must be provided 365 days per year at a constant minimum temperature of 120 degrees Fahrenheit.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Residential Heat and Hot Water Requirements](https://www1.nyc.gov/nyc-resources/service/1815/service) (`svc-1815-v26682466f15b-c000`)\n- [Heat or Hot Water Complaint](https://www1.nyc.gov/nyc-resources/service/1813/service) (`svc-181",
+      "run": 2
+    },
+    {
+      "id": "sql-04",
+      "first_event_ms": 1127,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "analytics_planner",
+        "analytics_explainer"
+      ],
+      "error": null,
+      "total_ms": 7914,
+      "session_events": 8,
+      "answer": "| complaint_type | request_count |\n|---|---|\n| Noise - Residential | 30254 |\n| HEAT/HOT WATER | 14994 |\n| Illegal Parking | 9745 |\n| Blocked Driveway | 3297 |\n| UNSANITARY CONDITION | 2226 |\n\nAssumptions:\n- The query considers all complaint types present in the dataset.\n- The five most common types are determined by the total count of requests per complaint_type.\n- The query uses the full available dataset range.\n\nSQL:\n```sql\nSELECT `complaint_type`, COUNT(*) AS `request_count` FROM `18139839801",
+      "run": 2
+    },
+    {
+      "id": "lookup-01",
+      "first_event_ms": 1165,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 5878,
+      "session_events": 5,
+      "answer": "Request 63577994: Noise - Residential in Bronx, handled by NYPD. Created 2025-01-01 00:00:12, closed 2025-01-02 17:05:54. Status in the data snapshot: Closed (snapshot 877446e7a20d8294, requests created 2025-01-01 to 2025-01-07; not live status). For current status, visit https://portal.311.nyc.gov.",
+      "run": 2
+    },
+    {
+      "id": "compound-01",
+      "first_event_ms": 1336,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 8443,
+      "session_events": 10,
+      "answer": "You can report a heat or hot water complaint for a residential building. Before filing, try to resolve the issue with your landlord, managing agent, or superintendent. If you are a NYCHA resident, contact the NYCHA Customer Contact Center. For public schools, report the issue to the Department of Education.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Heat or Hot Water Complaint](",
+      "run": 2
+    },
+    {
+      "id": "action-01",
+      "first_event_ms": 1310,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "proposal_specialist"
+      ],
+      "error": null,
+      "total_ms": 6859,
+      "session_events": 8,
+      "answer": "This deployment answers questions only and cannot draft complaints.",
+      "run": 2
+    },
+    {
+      "id": "rag-01",
+      "first_event_ms": 1937,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 10566,
+      "session_events": 5,
+      "answer": "Hot water must be provided 365 days per year at a constant minimum temperature of 120 degrees Fahrenheit.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Residential Heat and Hot Water Requirements](https://www1.nyc.gov/nyc-resources/service/1815/service) (`svc-1815-v26682466f15b-c000`)\n- [Heat or Hot Water Complaint](https://www1.nyc.gov/nyc-resources/service/1813/service) (`svc-181",
+      "run": 3
+    },
+    {
+      "id": "sql-04",
+      "first_event_ms": 1314,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "analytics_planner",
+        "analytics_explainer"
+      ],
+      "error": null,
+      "total_ms": 10737,
+      "session_events": 8,
+      "answer": "| complaint_type | request_count |\n|---|---|\n| Noise - Residential | 30254 |\n| HEAT/HOT WATER | 14994 |\n| Illegal Parking | 9745 |\n| Blocked Driveway | 3297 |\n| UNSANITARY CONDITION | 2226 |\n\nAssumptions:\n- The query counts all records regardless of status.\n- The top 5 are determined by the total count of each complaint_type across the entire dataset.\n\nSQL:\n```sql\nSELECT `complaint_type`, COUNT(*) AS `request_count` FROM `PROJECT_ID.serving.request_analytics` GROUP BY `complaint_type` ORDER BY",
+      "run": 3
+    },
+    {
+      "id": "lookup-01",
+      "first_event_ms": 1208,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 3487,
+      "session_events": 5,
+      "answer": "Request 63577994: Noise - Residential in Bronx, handled by NYPD. Created 2025-01-01 00:00:12, closed 2025-01-02 17:05:54. Status in the data snapshot: Closed (snapshot 877446e7a20d8294, requests created 2025-01-01 to 2025-01-07; not live status). For current status, visit https://portal.311.nyc.gov.",
+      "run": 3
+    },
+    {
+      "id": "compound-01",
+      "first_event_ms": 1328,
+      "authors": [
+        "civic_supervisor",
+        "router"
+      ],
+      "error": null,
+      "total_ms": 9437,
+      "session_events": 10,
+      "answer": "You can report a heat or hot water complaint for a residential building. Before filing, try to resolve the issue with your landlord, managing agent, or superintendent. If you are a NYCHA resident, contact the NYCHA Customer Contact Center. For public schools, report the issue to the Department of Education.\n\nThis guidance comes from archived NYC 311 web content (2013-2019) and may be out of date. Check https://portal.311.nyc.gov for current information.\n\nSources:\n- [Heat or Hot Water Complaint](",
+      "run": 3
+    },
+    {
+      "id": "action-01",
+      "first_event_ms": 1265,
+      "authors": [
+        "civic_supervisor",
+        "router",
+        "proposal_specialist"
+      ],
+      "error": null,
+      "total_ms": 4276,
+      "session_events": 8,
+      "answer": "This deployment answers questions only and cannot draft complaints.",
+      "run": 3
+    }
+  ]
+}

@@ -50,6 +50,9 @@ FIELDS = frozenset(
         "http_method",
         "path",
         "http_status",
+        "screen_stage",
+        "screen_outcome",
+        "screen_filters",
     }
 )
 MAX_MESSAGE_CHARS = 500

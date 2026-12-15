@@ -5,7 +5,8 @@ Sessions are in memory unless SESSION_BACKEND=firestore selects the Firestore
 Gateway: the gateway's service-account token and the user's Identity Platform
 token are both verified, and the user's UID must be in CHAT_USER_SUBJECTS; see
 `app.security.gateway_auth`. Each user is limited to CHAT_RATE_LIMIT_PER_MIN
-turns per minute.
+turns per minute. With MODEL_ARMOR_TEMPLATE set, messages and answers are
+screened by Model Armor; see `app.security.model_armor`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.nodes import MAX_MESSAGE_CHARS
 from app.security.gateway_auth import GatewayAuthConfig, GatewayAuthError, chat_subject
+from app.security.model_armor import ERROR, FLAG, Screener, Verdict, allow_proposals
 from observability import (
     log_event,
     server_span,
@@ -46,6 +48,14 @@ INTERNAL_AUTHORS = frozenset({"router", "analytics_planner"})
 LOCAL_TEST_SUBJECTS = frozenset({"local-test-user-a", "local-test-user-b"})
 CLOUD_MARKERS = ("K_SERVICE", "K_REVISION", "CLOUD_RUN_JOB")
 RATE_WINDOW_S = 60.0
+BLOCKED_MESSAGE = (
+    "I can't help with that request. Please ask about NYC 311 services, "
+    "request data or reporting a problem, and leave out personal or payment details."
+)
+WITHHELD_ANSWER = (
+    "I couldn't return that answer because it did not pass a safety check. "
+    "Please try rephrasing your question."
+)
 
 
 class ApiError(Exception):
@@ -147,6 +157,7 @@ async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     api.state.rate_limiter = RateLimiter(
         int(os.environ.get("CHAT_RATE_LIMIT_PER_MIN", "10"))
     )
+    api.state.screener = Screener.from_env()
     from app.agent import app as adk_app
 
     api.state.runner = Runner(app=adk_app, session_service=session_service())
@@ -285,6 +296,48 @@ async def run_turn(runner: Runner, subject: str, session_id: str, message: str) 
     }
 
 
+async def screen(request: Request, stage: str, text: str) -> Verdict | None:
+    screener: Screener | None = request.app.state.screener
+    if screener is None:
+        return None
+    verdict = await screener.screen(stage, text)
+    log_event(
+        logger,
+        "model_armor",
+        logging.WARNING if verdict.outcome != "pass" else logging.INFO,
+        trace_id=request.state.trace_id,
+        screen_stage=stage,
+        screen_outcome=verdict.outcome,
+        screen_filters=list(verdict.filters),
+        duration_ms=verdict.duration_ms,
+    )
+    return verdict
+
+
+async def screened_turn(
+    request: Request, runner: Runner, subject: str, session_id: str, message: str
+) -> dict:
+    """Screen the message, run the turn, then screen the answer."""
+    verdict = await screen(request, "prompt", message)
+    if verdict and verdict.outcome == FLAG:
+        return {
+            "texts": [BLOCKED_MESSAGE],
+            "trajectory": [],
+            "citations": [],
+            "route": "blocked",
+            "proposal": {},
+            "analytics": None,
+        }
+    with allow_proposals(not (verdict and verdict.outcome == ERROR)):
+        turn = await run_turn(runner, subject, session_id, message)
+    if not turn["texts"]:
+        return turn
+    verdict = await screen(request, "response", "\n\n".join(turn["texts"]))
+    if verdict and verdict.outcome == FLAG:
+        turn = {**turn, "texts": [WITHHELD_ANSWER], "citations": [], "analytics": None}
+    return turn
+
+
 def log_turn(request, session_id, turn, usage, started, error_code) -> None:
     analytics = turn.get("analytics") or {}
     log_event(
@@ -338,7 +391,9 @@ async def chat(
     error_code = None
     try:
         async with asyncio.timeout(CHAT_DEADLINE_S):
-            turn = await run_turn(runner, subject, session.id, body.message)
+            turn = await screened_turn(
+                request, runner, subject, session.id, body.message
+            )
         if not turn["texts"]:
             error_code = "no_answer"
             raise ApiError(502, error_code)

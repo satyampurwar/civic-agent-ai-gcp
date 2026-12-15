@@ -161,8 +161,11 @@ async def propose_mock_ticket(
         A dict with `status` ("pending_human_approval"), `proposal_id`,
         `expires_at` and `note`, or `{"status": "error", "message": ...}`.
     """
+    from app.security.model_armor import proposals_allowed
     from app.services.action_client import ActionCallError, create_proposal
 
+    if not proposals_allowed():
+        return {"status": "error", "message": "screening_unavailable"}
     fields = (complaint_type.strip(), location.strip(), details.strip())
     if not all(fields) or any(len(f) > MAX_FIELD_CHARS for f in fields):
         return {"status": "error", "message": "invalid proposal fields"}

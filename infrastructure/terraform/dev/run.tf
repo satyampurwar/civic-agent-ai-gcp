@@ -64,6 +64,7 @@ locals {
         MAX_QUERY_BYTES             = "100000000"
         MAX_QUERY_ROWS              = "100"
         MCP_URL                     = "${local.run_url["civic-mcp"]}/mcp"
+        MODEL_ARMOR_TEMPLATE        = google_model_armor_template.chat.id
         SERVICE_AUTH                = "google_id_token"
         SESSION_BACKEND             = "firestore"
         SESSION_DB                  = "sessions"

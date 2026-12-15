@@ -118,3 +118,6 @@ Thumbs.db
 .postman/
 postman/collections/
 postman/globals/
+
+# Generated from uv.lock by scripts/agent_runtime_deploy.py
+agent_runtime/requirements.txt

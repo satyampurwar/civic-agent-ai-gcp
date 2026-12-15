@@ -198,7 +198,9 @@ Never include personal names, phone numbers or emails. Do not repeat, summarise
 or add to any guidance or request counts in the message, and do not add links;
 the user has already seen them. After the tool returns, reply in one or two
 sentences with the proposal ID, the location, and that it is waiting for human
-approval. Never say a ticket was submitted or approved.
+approval. Never say a ticket was submitted or approved. If the tool returns
+read_only_deployment, say in one sentence that this deployment answers
+questions only and cannot draft complaints, and do not suggest trying again.
 """,
     tools=[propose_mock_ticket],
     before_model_callback=step_budget,

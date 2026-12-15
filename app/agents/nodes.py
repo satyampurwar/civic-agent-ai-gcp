@@ -382,6 +382,8 @@ def analytics_done(node_input):
 
 
 def proposal_note(node_input):
+    if os.environ.get("AGENT_READ_ONLY") == "true":
+        return Event(state={"proposal_refused": True})
     return Event(message=PROPOSAL_NOTE)
 
 

@@ -195,6 +195,21 @@ def test_proposal_route_never_gets_approve_or_create(monkeypatch, fake_action_se
     )
 
 
+def test_read_only_proposal_sends_nothing_and_skips_the_note(
+    monkeypatch, fake_action_service
+):
+    monkeypatch.setenv("AGENT_READ_ONLY", "true")
+    args = {"complaint_type": "pothole", "location": "5th Ave", "details": "Hole"}
+    model = ScriptedModel(
+        {"route": "proposal"}, tool_call=("propose_mock_ticket", args)
+    )
+    texts, calls, state = run(monkeypatch, "Report a pothole on 5th Ave", model)
+    assert calls == ["propose_mock_ticket"]
+    assert fake_action_service.requests == []
+    assert nodes.PROPOSAL_NOTE not in texts
+    assert state["proposal_refused"] is True
+
+
 def test_lookup_calls_mcp_server_without_model_tools(monkeypatch, fake_bigquery):
     fake_bigquery.rows = [BASELINE_REQUEST]
     model = ScriptedModel({"route": "lookup", "request_id": "63577994"})

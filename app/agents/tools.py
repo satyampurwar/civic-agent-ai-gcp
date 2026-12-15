@@ -161,6 +161,9 @@ async def propose_mock_ticket(
         A dict with `status` ("pending_human_approval"), `proposal_id`,
         `expires_at` and `note`, or `{"status": "error", "message": ...}`.
     """
+    if os.environ.get("AGENT_READ_ONLY") == "true":
+        return {"status": "error", "message": "read_only_deployment"}
+
     from app.security.model_armor import proposals_allowed
     from app.services.action_client import ActionCallError, create_proposal
 

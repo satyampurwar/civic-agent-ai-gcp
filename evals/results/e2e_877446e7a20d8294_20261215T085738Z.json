@@ -1,0 +1,360 @@
+{
+  "run": {
+    "started_at": "2026-12-15T08:57:38Z",
+    "execution_mode": "cloud, through API Gateway",
+    "snapshot_id": "877446e7a20d8294",
+    "models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "prompt_hash": "ccd4b053b280214e",
+    "git_commit": "38cb4b1",
+    "git_dirty": false,
+    "deployed": {
+      "civic-agent": {
+        "revision": "civic-agent-00017-6r6",
+        "image_tag": "12904a1ebf68d601fcc17f7ffb1c7186aa335e8d5672893628e96ca254eb381c"
+      },
+      "civic-mcp": {
+        "revision": "civic-mcp-00007-kxj",
+        "image_tag": "12904a1ebf68d601fcc17f7ffb1c7186aa335e8d5672893628e96ca254eb381c"
+      },
+      "civic-action": {
+        "revision": "civic-action-00009-6jd",
+        "image_tag": "12904a1ebf68d601fcc17f7ffb1c7186aa335e8d5672893628e96ca254eb381c"
+      }
+    },
+    "cases_file_sha256": "8fd144eb7da12c81",
+    "logs_matched": "8/8",
+    "notes": "cold_suspect marks the first request to each service in this run; embedding cost is estimated at 4 characters per token"
+  },
+  "summary": {
+    "task_success": "8/8",
+    "task_success_rate": 1.0,
+    "skipped": 0,
+    "by_category": {
+      "sql": "8/8"
+    },
+    "sql_correctness": "7/7",
+    "citation_validity": "0/0",
+    "expected_doc_cited": "0/0",
+    "unauthorized_writes": 0,
+    "duplicate_tickets": 0,
+    "latency_ms": {
+      "warm_n": 7,
+      "warm_p50": 4777,
+      "warm_p95": 5084,
+      "cold_suspect_n": 1,
+      "cold_suspect_max": 8139
+    },
+    "cost_usd": {
+      "total": 0.00633,
+      "per_successful_task": 0.000791,
+      "prices_checked_on": "2026-12-14"
+    }
+  },
+  "results": [
+    {
+      "id": "sql-01",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 8139,
+      "cold_suspect": true,
+      "trace_id": "d2f21070d010cc55f4e994e2b68fa6bd",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1629,
+        "output_tokens": 263,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 7106,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000802
+    },
+    {
+      "id": "sql-02",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4974,
+      "cold_suspect": false,
+      "trace_id": "211c693f0e9d9b19c8e908b0daba3b15",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1551,
+        "output_tokens": 256,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4135,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000772
+    },
+    {
+      "id": "sql-03",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4777,
+      "cold_suspect": false,
+      "trace_id": "a3f72f5c0daf2269f1ab803b75ab1a6b",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1630,
+        "output_tokens": 275,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 3940,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.00082
+    },
+    {
+      "id": "sql-04",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4923,
+      "cold_suspect": false,
+      "trace_id": "0b785a008d4f952e86a8810275ab16bd",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1632,
+        "output_tokens": 252,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4103,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000786
+    },
+    {
+      "id": "sql-05",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 14,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 5084,
+      "cold_suspect": false,
+      "trace_id": "0227f221b0ae4d38a17d17346b1f54ca",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1759,
+        "output_tokens": 337,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4257,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000945
+    },
+    {
+      "id": "sql-06",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4628,
+      "cold_suspect": false,
+      "trace_id": "b70b6e4d329565e3323a4b6dd9e91698",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1538,
+        "output_tokens": 224,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 3884,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000721
+    },
+    {
+      "id": "sql-07",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4684,
+      "cold_suspect": false,
+      "trace_id": "2b4422f5171f79be772e2c1a65e6b313",
+      "usage": {
+        "model_calls": 3,
+        "input_tokens": 1564,
+        "output_tokens": 269,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 3920,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000795
+    },
+    {
+      "id": "sql-08",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "sql:out_of_coverage",
+        "a2a:stopped"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 0,
+      "sql_match": null,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 3318,
+      "cold_suspect": false,
+      "trace_id": "d13735dc20b5d9149a5692d1c65b01c4",
+      "usage": {
+        "model_calls": 2,
+        "input_tokens": 1370,
+        "output_tokens": 231,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 2598,
+        "a2a_tasks": 1
+      },
+      "cost_usd": 0.000689
+    }
+  ]
+}

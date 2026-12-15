@@ -81,8 +81,13 @@ Created by the owner in the Console; verified read-only by the agent.
 | Image `civic-services:git-5c170a4470a0` on civic-agent (revision 00012-9hp), then `git-054371e64829` | Cloud Run revisions (pipeline deploy) | us-central1 | 2026-12-15 | 11 | Superseded by later civic-agent revisions | — |
 | `civic-analytics` (no keys); aiplatform.user, bigquery.jobUser, cloudtrace.agent; Data Viewer on `serving` | Service account, project IAM, dataset access | — | 2026-12-15 | 11 | Active; Terraform `a2a_enabled` | — |
 | `civic-analytics-a2a` (same image, `-m analytics_a2a.server`, require auth, min 0 / max 1, 1 GiB, concurrency 20); run.invoker for civic-agent only; `ANALYTICS_BACKEND=a2a` and the A2A URL on civic-agent | Cloud Run service, service IAM | us-central1 | 2026-12-15 | 11 | Active, revision 00001-h49 on `git-054371e64829`; kept until project end (ADR 0011) | — |
-| civic-agent `ANALYTICS_A2A_TIMEOUT_S=1` (revision 00015-blf) | Temporary timeout test | us-central1 | 2026-12-15 | 11 | Still live; restored to 20 by the pending plan | — |
-| run.developer for civic-deployer on `civic-analytics-a2a`; serviceAccountUser on `civic-analytics` | Resource-level IAM | — | — | 11 | Planned (in the pending plan, not applied) | — |
+| civic-agent `ANALYTICS_A2A_TIMEOUT_S=1` (revision 00015-blf) | Temporary timeout test | us-central1 | 2026-12-15 | 11 | Removed: owner apply restored 20 s (revision 00016-pj4) | — |
+| run.developer for civic-deployer on `civic-analytics-a2a`; serviceAccountUser on `civic-analytics` | Resource-level IAM | — | 2026-12-15 | 11 | Active; in Terraform | — |
+| Image `git-38cb4b1…` (digest `sha256:12904a1e…`) on all 5 services: civic-agent 00017-6r6, civic-mcp 00007-kxj, civic-action 00009-6jd, civic-ingest-worker 00006-227, civic-analytics-a2a 00002-vl8 | Cloud Run revisions (pipeline deploy, run 49501217463) | us-central1 | 2026-12-15 | 11 | Active | — |
+| APIs cloudresourcemanager, cloudtrace, logging, monitoring, telemetry (aiplatform already on) | API enablement | — | 2026-12-15 | 11 | Enabled (owner, Console) | — |
+| `civic-runtime` (no keys); aiplatform.user, aiplatform.sessionUser, bigquery.jobUser, civicRetrievalReader, logging.logWriter, cloudtrace.agent, monitoring.metricWriter; Data Viewer on `serving`; run.invoker on `civic-mcp` | Service account, project IAM, dataset access, service IAM | — | 2026-12-15 | 11 | Active (owner, Console); imported into Terraform (`agent_runtime_enabled`) | — |
+| `civic-agent-runtime` (source deploy, read-only, min 0 / max 1, 1 vCPU / 2 GiB, runs as `civic-runtime`); image built and stored by Google in a tenant project | Agent Runtime agent | us-central1 | 2026-12-15 | 11 | Active; kept permanently (owner decision); owned by `scripts/agent_runtime_deploy.py`, not Terraform | — |
+| `civicRuntimeDeployer` custom role for civic-deployer; serviceAccountUser on `civic-runtime` | Custom role, IAM | — | — | 11 | Planned (Terraform, apply pending) | — |
 | Phase 7A cloud-test documents: 2 sessions runs, 2 proposals with tickets `tkt-709ea65caea2bcf78421`, `tkt-7136e76061ac06e07f15`, their audit events | Firestore documents (synthetic) | us-central1 | 2026-12-12 | 7 | Kept as evidence | — |
 
 ## Actual costs
@@ -363,15 +368,19 @@ questions; the agent wrote the code and checked read-only.
 |---|---|---|
 | 1 Model Armor | Real screening with independent enforcement, measured | Template `civic-chat-screen`; message screened before any model call, answer before return; fail policy "proposed". Probe 17/17; 3 UI attacks blocked with 0 model calls (99–136 ms); eval 32/32, `adv-01`/`adv-03` blocked, 0 false positives; median 120 ms per check; $0 |
 | 2 A2A | Private remote agent, authenticated task, typed result, deadline, provenance, SQL guardrails remote | `civic-analytics-a2a` as `civic-analytics`; no token 403, wrong caller 401; SQL correctness 7/7; hop overhead 0.34–0.51 s; warm p50 4.9 s (4.3 s in-process); same tokens and cost; 1 s deadline gave the fixed reply at 1,042 ms |
-| 3 Agent Runtime | Deploy, compare, delete the same day | Not started |
+| 3 Agent Runtime | Deploy, compare, delete the same day | In progress, kept by owner decision: identity and grants created (Console) and imported into Terraform; `civic-agent-runtime` deployed (second attempt; the first lacked `google-cloud-aiplatform`); Console checks passed: knowledge, analytics, MCP lookup, compound; proposal blocked by the read-only guard (wording fix pending an update); managed sessions, traces and metrics work. GitHub update job written, not yet run |
 
 A2A follow-up (owner chose to keep A2A to the end of the project): card
 cache, streaming, `CancelTask` on deadline, remote steps in the trajectory,
 remote usage in the eval totals, deploy pipeline grants. Unit tests 492
 pass; a local run against real services cancelled a task at its 1 s
-deadline with 0 model calls. Not yet in the cloud: the owner applies the
-pending plan (timeout back to 20 s, two deployer grants) and deploys
-`civic-agent civic-analytics-a2a`.
+deadline with 0 model calls. Owner applied the plan (timeout 20 s, two
+deployer grants) and the pipeline deployed `git-38cb4b1…` to all five
+services (run 49501217463, after a fix to the workflow's service list).
+Rerun of the 8 analytics cases (`e2e_…_20261215T085738Z.json`): 8/8, SQL
+correctness 7/7, `execute_sql` now graded from the remote steps; warm p50
+4,777 ms, p95 5,084 ms, cold 8,139 ms; $0.000791 per task including the
+remote agent's 3 model calls.
 
 Not met or limited: the screening fail path and withheld-answer path are
 unit-tested only; A2A tasks are in memory on one instance; §15.2 asks to
@@ -566,13 +575,11 @@ base agent can be inspected ✅.
       eval 32/32; ADR 0010 (2026-12-15)
 - [x] Phase 11 Step 2: A2A remote analytics agent deployed and verified;
       kept until project end; ADR 0011 (2026-12-15)
-- [ ] Owner: apply the pending plan (A2A timeout back to 20 s; run.developer
-      and serviceAccountUser for `civic-deployer`) — analytics answers fail
-      in the cloud while the 1 s test timeout is live
-- [ ] Owner: after the hardening commit is pushed, deploy
-      `civic-agent civic-analytics-a2a`; then rerun the sql eval cases to
-      confirm `execute_sql` is graded from the remote steps
-- [ ] Phase 11 Step 3: Agent Runtime cost estimate, approval, deploy,
-      compare, delete the same day (`docs/agent-runtime.md`)
+- [x] Owner: applied the A2A plan (timeout 20 s, deployer grants) and
+      deployed the hardening; sql eval rerun 8/8 (2026-12-15)
+- [ ] Phase 11 Step 3: Agent Runtime (kept permanently by owner decision):
+      owner applies the `agent_runtime_enabled` imports, runs
+      `scripts/agent_runtime_deploy.py`, checks the Console; then timing
+      run, `docs/agent-runtime.md`, ADR 0012
 - [ ] Later: A2A task store is in memory; needs a shared store before
       `max_instances` > 1

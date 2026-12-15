@@ -1486,8 +1486,93 @@ and deploys, the agent writes code and checks read-only.
   calls; steps returned; a 1 s deadline ended the remote task `canceled`
   with 0 model calls and 0 bytes billed (999 ms). With streaming, the
   remote request log only times the response headers.
-- Pending: owner applies the plan and deploys both services.
+- Owner applied the plan: civic-agent 00016-pj4 with
+  `ANALYTICS_A2A_TIMEOUT_S=20`; deployer grants present.
+- First pipeline deploy failed with "unknown service:
+  civic-analytics-a2a"; the workflow's service check was missing it
+  (fixed in `38cb4b1`). Rerun 49501217463 deployed digest
+  `sha256:12904a1e…` to all five services; Terraform shows no drift; no
+  ERROR logs.
+- Eval, 8 analytics cases (`e2e_…_20261215T085738Z.json`): 8/8, SQL
+  correctness 7/7. Trajectory `a2a:delegate, validate_sql, dry_run,
+  execute_sql`; sql-08 `a2a:delegate, sql:out_of_coverage, a2a:stopped`.
+  Each SQL case: 3 model calls, about 1,550–1,760 input tokens, 1 A2A
+  task. Warm p50 4,777 ms, p95 5,084 ms; cold 8,139 ms; $0.000791 per
+  task.
 
-### Step 3: Agent Runtime
+### Step 3: Agent Runtime (in progress, kept by owner decision)
 
-Not started.
+- Owner (Console): enabled cloudresourcemanager, cloudtrace, logging,
+  monitoring and telemetry APIs; created `civic-runtime` (no keys) with
+  aiplatform.user, aiplatform.sessionUser, bigquery.jobUser,
+  civicRetrievalReader, logging.logWriter, cloudtrace.agent,
+  monitoring.metricWriter; Data Viewer on `serving`; run.invoker on
+  `civic-mcp`. Verified read-only.
+- Code (local-tested): `agent_runtime/agent.py` wraps the same ADK app in
+  `AdkApp` with in-process analytics and proposals refused
+  (`AGENT_READ_ONLY`); `scripts/agent_runtime_deploy.py` deploys from
+  source (44 files, 20 class methods, `agent_framework="google-adk"`,
+  min 0 / max 1, 1 vCPU / 2 GiB, concurrency 3), copying settings from
+  the live civic-agent service; `scripts/agent_runtime_query.py` runs 5
+  eval prompts with managed sessions. Unit tests 500 pass.
+- Local `AdkApp` against real services: knowledge answer with citations
+  (8.3 s); analytics planned and ran BigQuery (19 s); proposal refused,
+  nothing submitted (4.6 s).
+- Terraform `agent_runtime.tf` (`agent_runtime_enabled`) imports the
+  account and 8 grants; `serving` access list includes it. Read-only
+  plan: 9 to import, 0 to add, 0 to change, 0 to destroy. The agent
+  itself is owned by the deploy script.
+- First deploy (owner): the image built, then the container failed to
+  start: `No module named 'google.cloud.aiplatform'`, raised by the
+  managed server while loading the object. Our lock has only
+  `google-cloud-agentplatform`. The failed agent was removed
+  automatically. Fix: the deploy script appends
+  `google-cloud-aiplatform[agent_engines]==2.12.0` to the exported
+  requirements; it resolves against the lock with no version changes
+  (adds only `docstring-parser`) and imports beside the agent locally.
+- Redeploy (owner) created `civic-agent-runtime` (us-central1, created
+  2026-12-15T10:05:59Z): `google-adk`, runs as `civic-runtime`, min 0 /
+  max 1, 1 vCPU / 2 GiB, concurrency 3, 20 methods; no startup errors.
+- Console checks (owner, one Playground session, 20 events):
+  1. knowledge: 120 °F with citations;
+  2. analytics: top 5 types from BigQuery (Noise - Residential 30,254
+     first); `civic-runtime` is the principal in the BigQuery audit log;
+  3. lookup via `civic-mcp`: Closed, NYPD, Bronx, about 15 s, of which
+     8.4 s was the `civic-mcp` cold start; its request log carries the
+     Agent Runtime trace ID (the caller identity itself is not logged);
+  4. proposal: the tool returned `read_only_deployment` and nothing was
+     sent, but the reply read "could not be created at this time.
+     Please try again later" plus the proposal footnote;
+  5. compound: guidance with citation and 3,856.
+  Sessions tab reopens the session (managed sessions work in
+  us-central1). Traces: 5, with model, MCP and BigQuery spans; 11 model
+  calls, 0 errors, 8,582 tokens. Metrics: 1 session, 5 invocations
+  (partial-data warnings at first). The Playground shows internal router
+  JSON and the SQL plan.
+- Fix for 4: the proposal specialist is told to say the deployment
+  answers questions only; the proposal footnote is skipped when
+  `AGENT_READ_ONLY` is set (no effect on civic-agent). Local run against
+  the real model: "This deployment answers questions only and cannot
+  draft complaints." Unit tests 502 pass.
+- Image: the source deploy builds on Google's base image in a
+  Google-managed tenant project and pushes there (`:latest` only); our
+  Artifact Registry and Cloud Build history are unchanged. The deploy
+  script now labels the agent with the commit (`commit=<sha12>`).
+- Revisions: the v1beta1 API lists `runtimeRevisions/1` for the agent, and
+  the SDK's update accepts a `traffic_config` that can pin a revision, so
+  rollback should be possible; not yet tested. `container_spec` and
+  `image_spec` in the SDK may allow our own image; not tested.
+- Owner chose to deploy updates from GitHub: an optional `agent-runtime`
+  job in `deploy.yaml` (input `agent_runtime`, `main` only, same WIF
+  sign-in) runs `agent_runtime_deploy.py --update-only`, which refuses to
+  create. Terraform adds a custom role `civicRuntimeDeployer`
+  (reasoningEngines get/list/update, operations.list; no create or delete)
+  for `civic-deployer` and serviceAccountUser on `civic-runtime`. Empty
+  `services` now skips the Cloud Run job. Found while testing: importing
+  the agent in CI needs its settings, so the script sets them from the
+  live service before building the method list. Dry run with `.env`
+  disabled: 20 methods, 44 files. Unit tests 504 pass; actionlint clean;
+  read-only plan: 3 to add, 0 to change, 0 to destroy (the Part 3 imports
+  were already applied).
+- Pending: owner apply; commit and push; first workflow update (also
+  ships the read-only wording fix); timing run.

@@ -28,6 +28,7 @@ def remote(monkeypatch):
     monkeypatch.setenv("ANALYTICS_A2A_URL", URL)
     monkeypatch.setenv("ACTIVE_SNAPSHOT_ID", "snap-test")
     monkeypatch.setenv("SERVICE_AUTH", "none")
+    a2a_client._cards.clear()
     apps = {"app": server.http_app(URL, OPEN)}
 
     def client(headers, timeout_s):
@@ -154,6 +155,56 @@ def test_deadline_gives_timeout(monkeypatch, remote):
     assert err.value.code == "timeout"
 
 
+def test_deadline_cancels_the_remote_task(monkeypatch, remote):
+    monkeypatch.setenv("ANALYTICS_A2A_TIMEOUT_S", "0.3")
+    seen = {}
+
+    async def slow(runner, question):
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            seen["cancelled"] = True
+            raise
+        return OK
+
+    monkeypatch.setattr(server, "run_analytics", slow)
+
+    async def go():
+        with pytest.raises(A2aCallError) as err:
+            await a2a_client.ask_analytics("Noise?")
+        await asyncio.sleep(0.2)
+        return err.value.code
+
+    assert asyncio.run(go()) == "timeout"
+    assert seen == {"cancelled": True}
+
+
+def test_agent_card_is_fetched_once_and_reused(monkeypatch, remote):
+    monkeypatch.setattr(server, "run_analytics", fake_run(OK))
+    paths = []
+    real = a2a_client._http_client
+
+    def recording(headers, timeout_s):
+        client = real(headers, timeout_s)
+        client.event_hooks["request"].append(lambda request: _record(paths, request))
+        return client
+
+    monkeypatch.setattr(a2a_client, "_http_client", recording)
+    ask()
+    ask()
+    assert paths.count("/.well-known/agent-card.json") == 1
+    assert paths.count("/") == 2
+
+
+async def _record(paths, request):
+    paths.append(request.url.path)
+
+
+def test_remote_steps_are_reported(monkeypatch, remote, fake_bigquery):
+    install(monkeypatch, ScriptedModel({"route": "analytics"}))
+    assert ask().result.steps == ["validate_sql", "dry_run", "execute_sql"]
+
+
 def test_unreachable_agent_is_unavailable(monkeypatch):
     monkeypatch.setenv("ANALYTICS_A2A_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("SERVICE_AUTH", "none")
@@ -269,7 +320,12 @@ def test_supervisor_delegates_and_renders_like_in_process(
     assert "| BROOKLYN | 1200 |" in texts[-1]
     assert "(snapshot snap-test)" in texts[-1]
     assert "`demo-project-123.serving.request_analytics`" in texts[-1]
-    assert state["trajectory"] == ["a2a:delegate"]
+    assert state["trajectory"] == [
+        "a2a:delegate",
+        "validate_sql",
+        "dry_run",
+        "execute_sql",
+    ]
     assert state["analytics"]["rows"][0] == {"borough": "BROOKLYN", "n": 1200}
     assert "remote_analytics" in model.nodes_run
 

@@ -13,6 +13,7 @@ Run locally: `uv run --system-certs python -m analytics_a2a.server`
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -153,14 +154,18 @@ class RequireCaller(BaseHTTPMiddleware):
         return response
 
 
-def _result(texts: list[str], analytics: dict | None) -> AnalyticsResult:
+def _result(
+    texts: list[str], analytics: dict | None, steps: list[str]
+) -> AnalyticsResult:
     summary = "\n\n".join(texts).strip() or nodes.ANALYTICS_FAILED
+    steps = [s[:64] for s in steps][-12:]
     if not analytics:
-        return AnalyticsResult(status="stopped", summary=summary[:2000])
+        return AnalyticsResult(status="stopped", summary=summary[:2000], steps=steps)
     rows = analytics.get("rows", [])[:100]
     return AnalyticsResult(
         status="ok",
         summary=summary[:2000],
+        steps=steps,
         columns=list(rows[0]) if rows else [],
         rows=rows,
         sql=analytics.get("sql", ""),
@@ -177,6 +182,7 @@ async def run_analytics(runner: Runner, question: str) -> AnalyticsResult:
         app_name=runner.app_name, user_id="a2a"
     )
     texts: list[str] = []
+    steps: list[str] = []
     analytics = None
     async for event in runner.run_async(
         user_id="a2a",
@@ -189,12 +195,13 @@ async def run_analytics(runner: Runner, question: str) -> AnalyticsResult:
         delta = event.actions.state_delta if event.actions else {}
         if isinstance(delta.get("analytics"), dict):
             analytics = delta["analytics"]
+        steps.extend(str(s) for s in delta.get("trajectory") or [])
         if event.partial or event.author in INTERNAL_AUTHORS or not event.content:
             continue
         texts.extend(
             p.text for p in event.content.parts or [] if p.text and not p.thought
         )
-    return _result(texts, analytics)
+    return _result(texts, analytics, steps)
 
 
 class AnalyticsExecutor(AgentExecutor):
@@ -219,6 +226,9 @@ class AnalyticsExecutor(AgentExecutor):
         usage = start_turn()
         try:
             result = await run_analytics(self.runner, context.get_user_input())
+        except asyncio.CancelledError:
+            self._log(context, usage, started, "canceled", None)
+            raise
         except Exception:
             logger.warning("analytics task failed", exc_info=True)
             await updater.failed(
@@ -235,6 +245,10 @@ class AnalyticsExecutor(AgentExecutor):
             )
             await updater.complete()
             state = "completed"
+        self._log(context, usage, started, state, result)
+
+    @staticmethod
+    def _log(context, usage, started, state, result) -> None:
         log_event(
             logger,
             "a2a_task",
@@ -270,7 +284,7 @@ def agent_card(url: str) -> AgentCard:
         supported_interfaces=[
             AgentInterface(protocol_binding="JSONRPC", protocol_version="1.0", url=url)
         ],
-        capabilities=AgentCapabilities(streaming=False),
+        capabilities=AgentCapabilities(streaming=True),
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain", "application/json"],
         security_schemes={

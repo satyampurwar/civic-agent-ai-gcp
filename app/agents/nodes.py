@@ -361,16 +361,17 @@ async def remote_analytics(node_input, ctx):
         snapshot_id=result.snapshot_id or None,
         duration_ms=int((time.monotonic() - started) * 1000),
     )
+    trajectory = ["a2a:delegate", *result.steps]
     if result.status == "stopped":
         yield Event(
             message=result.summary,
-            state={"trajectory": ["a2a:delegate", "a2a:stopped"]},
+            state={"trajectory": [*trajectory, "a2a:stopped"]},
         )
         return
-    analytics = result.model_dump(exclude={"status", "summary", "columns"})
+    analytics = result.model_dump(exclude={"status", "summary", "columns", "steps"})
     yield Event(
         message=result.summary,
-        state={"analytics": analytics, "trajectory": ["a2a:delegate"]},
+        state={"analytics": analytics, "trajectory": trajectory},
     )
     yield Event(message=_analytics_details(analytics))
 

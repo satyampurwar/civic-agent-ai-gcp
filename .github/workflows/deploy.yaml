@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       services:
-        description: Space-separated Cloud Run services to roll to the new image
+        description: Space-separated Cloud Run services to roll to the new image (drop civic-analytics-a2a if a2a_enabled is false)
         required: true
-        default: civic-agent civic-mcp civic-action civic-ingest-worker
+        default: civic-agent civic-mcp civic-action civic-ingest-worker civic-analytics-a2a
 
 permissions:
   contents: read

@@ -58,6 +58,9 @@ class AnalyticsResult(BaseModel):
     assumptions: list[Annotated[str, Field(max_length=200)]] = Field(
         default_factory=list, max_length=5
     )
+    steps: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=12
+    )
 
     @model_validator(mode="after")
     def _complete(self):

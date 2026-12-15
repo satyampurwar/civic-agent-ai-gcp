@@ -194,6 +194,24 @@ def test_turn_cost_uses_the_price_table():
     assert turn_cost({}, PRICES) == 0
 
 
+def test_remote_a2a_usage_is_added_to_the_turn():
+    from scripts.eval_cases import add_remote_usage
+
+    turn = {"model_id": "gemini-3.1-flash-lite", "model_calls": 1, "input_tokens": 680}
+    task = {
+        "model_id": "gemini-3.1-flash-lite",
+        "model_calls": 2,
+        "input_tokens": 950,
+        "output_tokens": 230,
+        "bq_bytes_billed": 10485760,
+    }
+    merged = add_remote_usage(turn, [task])
+    assert merged["model_calls"] == 3 and merged["input_tokens"] == 1630
+    assert merged["bq_bytes_billed"] == 10485760 and merged["a2a_tasks"] == 1
+    assert merged["model_id"] == "gemini-3.1-flash-lite"
+    assert add_remote_usage(turn, []) is turn
+
+
 def test_summary_counts_gates_and_skips():
     base = {
         "failures": [],

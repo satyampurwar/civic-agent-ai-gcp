@@ -289,9 +289,28 @@ def deployed(region: str) -> dict:
     return out
 
 
+REMOTE_USAGE = ("model_calls", "input_tokens", "output_tokens", "bq_bytes_billed")
+
+
+def add_remote_usage(turn: dict, tasks: list[dict]) -> dict:
+    """chat_turn usage plus the remote A2A tasks that ran in the same trace."""
+    if not tasks:
+        return turn
+    merged = dict(turn)
+    for key in REMOTE_USAGE:
+        merged[key] = (turn.get(key) or 0) + sum(t.get(key) or 0 for t in tasks)
+    models = (turn.get("model_id") or "").split(",")
+    models += [m for t in tasks for m in (t.get("model_id") or "").split(",")]
+    merged["model_id"] = ",".join(sorted(set(filter(None, models))))
+    merged["a2a_tasks"] = len(tasks)
+    return merged
+
+
 def chat_turn_logs(since: str, trace_ids: set[str], attempts: int = 6) -> dict:
-    """chat_turn fields by trace ID; logs arrive a few seconds after the turn."""
+    """chat_turn fields by trace ID, plus the usage of any remote A2A task in
+    the same trace; logs arrive a few seconds after the turn."""
     found: dict = {}
+    tasks: dict[str, dict] = {}
     for _ in range(attempts):
         entries = json.loads(
             _run(
@@ -299,7 +318,8 @@ def chat_turn_logs(since: str, trace_ids: set[str], attempts: int = 6) -> dict:
                     "gcloud",
                     "logging",
                     "read",
-                    f'jsonPayload.event="chat_turn" AND timestamp>="{since}"',
+                    f'(jsonPayload.event="chat_turn" OR jsonPayload.event="a2a_task")'
+                    f' AND timestamp>="{since}"',
                     "--limit=500",
                     "--format=json",
                 ]
@@ -308,12 +328,22 @@ def chat_turn_logs(since: str, trace_ids: set[str], attempts: int = 6) -> dict:
         )
         for entry in entries:
             payload = entry.get("jsonPayload") or {}
-            if payload.get("trace_id") in trace_ids:
+            if payload.get("event") == "a2a_task":
+                trace = (entry.get("trace") or "").rsplit("/", 1)[-1]
+                if trace in trace_ids:
+                    tasks[payload.get("a2a_task_id") or entry.get("insertId")] = {
+                        **payload,
+                        "trace_id": trace,
+                    }
+            elif payload.get("trace_id") in trace_ids:
                 found[payload["trace_id"]] = payload
         if trace_ids <= set(found):
             break
         time.sleep(10)
-    return found
+    by_trace: dict[str, list[dict]] = {}
+    for task in tasks.values():
+        by_trace.setdefault(task["trace_id"], []).append(task)
+    return {t: add_remote_usage(turn, by_trace.get(t, [])) for t, turn in found.items()}
 
 
 class Live:
@@ -594,6 +624,7 @@ def main() -> int:
                 "cached_tokens",
                 "bq_bytes_billed",
                 "duration_ms",
+                "a2a_tasks",
             )
         }
         r["cost_usd"] = round(turn_cost(usage, prices, embed_tokens), 6)

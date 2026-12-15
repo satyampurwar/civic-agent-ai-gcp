@@ -1,23 +1,23 @@
-# Phase 11 A2A experiment: the analytics specialist as a separate private
+# Phase 11 A2A (ADR 0011): the analytics specialist as a separate private
 # Cloud Run service that civic-agent calls over A2A. Everything here exists
-# only while var.a2a_experiment is true; setting it back to false deletes the
-# service, its identity and grants, and returns civic-agent to in-process
-# analytics. Unlike the core services, nothing here is deletion-protected.
+# only while var.a2a_enabled is true; setting it to false deletes the service,
+# its identity and grants, and returns civic-agent to in-process analytics.
+# Unlike the core services, nothing here is deletion-protected.
 
-variable "a2a_experiment" {
-  description = "Create the temporary A2A analytics service and route civic-agent analytics to it."
+variable "a2a_enabled" {
+  description = "Run the A2A analytics service and route civic-agent analytics to it."
   type        = bool
   default     = false
 }
 
 variable "a2a_image" {
-  description = "Image tag for civic-analytics-a2a (a deployed git-<sha12> tag that contains analytics_a2a)."
+  description = "Image tag civic-analytics-a2a is created with (a git-<sha12> tag containing analytics_a2a); the deploy workflow owns it afterwards."
   type        = string
   default     = ""
 
   validation {
-    condition     = !var.a2a_experiment || can(regex("^git-[0-9a-f]{12}$", var.a2a_image))
-    error_message = "Set a2a_image to a git-<sha12> tag when a2a_experiment is true."
+    condition     = !var.a2a_enabled || can(regex("^git-[0-9a-f]{12}$", var.a2a_image))
+    error_message = "Set a2a_image to a git-<sha12> tag when a2a_enabled is true."
   }
 }
 
@@ -30,16 +30,16 @@ variable "a2a_timeout_s" {
 locals {
   a2a_name = "civic-analytics-a2a"
   a2a_url  = "https://${local.a2a_name}-${var.project_number}.${var.region}.run.app"
-  a2a_on   = var.a2a_experiment ? 1 : 0
+  a2a_on   = var.a2a_enabled ? 1 : 0
 
-  a2a_roles = var.a2a_experiment ? {
+  a2a_roles = var.a2a_enabled ? {
     aiplatform = "roles/aiplatform.user"
     bq_job     = "roles/bigquery.jobUser"
     trace      = "roles/cloudtrace.agent"
   } : {}
 
-  # civic-agent settings merged into its env while the experiment runs.
-  agent_a2a_env = var.a2a_experiment ? {
+  # civic-agent settings merged into its env while A2A is enabled.
+  agent_a2a_env = var.a2a_enabled ? {
     ANALYTICS_A2A_TIMEOUT_S = tostring(var.a2a_timeout_s)
     ANALYTICS_A2A_URL       = local.a2a_url
     ANALYTICS_BACKEND       = "a2a"
@@ -50,7 +50,7 @@ resource "google_service_account" "analytics" {
   count        = local.a2a_on
   account_id   = "civic-analytics"
   display_name = "civic-analytics"
-  description  = "Phase 11 A2A experiment: remote analytics agent"
+  description  = "Phase 11 A2A: remote analytics agent"
 }
 
 resource "google_project_iam_member" "analytics" {
@@ -137,8 +137,13 @@ resource "google_cloud_run_v2_service" "analytics_a2a" {
     percent = 100
   }
 
+  # As for the core services, the deploy workflow owns the image.
   lifecycle {
-    ignore_changes = [client, client_version]
+    ignore_changes = [
+      client,
+      client_version,
+      template[0].containers[0].image,
+    ]
   }
 
   depends_on = [google_project_iam_member.analytics]
@@ -154,7 +159,23 @@ resource "google_cloud_run_v2_service_iam_member" "analytics_a2a_agent" {
   member   = local.sa_member["civic-agent"]
 }
 
+# The deploy workflow rolls new images to this service too (cicd.tf).
+resource "google_cloud_run_v2_service_iam_member" "analytics_a2a_deployer" {
+  count    = local.a2a_on
+  location = local.region
+  name     = google_cloud_run_v2_service.analytics_a2a[0].name
+  role     = "roles/run.developer"
+  member   = google_service_account.deployer.member
+}
+
+resource "google_service_account_iam_member" "analytics_deployer_act_as" {
+  count              = local.a2a_on
+  service_account_id = google_service_account.analytics[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = google_service_account.deployer.member
+}
+
 output "a2a_service_url" {
-  description = "URL of the temporary A2A analytics service, when the experiment is on."
-  value       = var.a2a_experiment ? local.a2a_url : null
+  description = "URL of the A2A analytics service, when enabled."
+  value       = var.a2a_enabled ? local.a2a_url : null
 }

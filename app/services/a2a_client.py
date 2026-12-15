@@ -1,9 +1,9 @@
 """Authenticated A2A client for the remote analytics agent (Phase 11).
 
 The supervisor resolves the remote Agent Card, checks it names the expected
-agent at the configured origin, sends the question as one A2A task, and
+agent at the configured origin, streams the question as one A2A task, and
 accepts only a completed task whose data part validates as AnalyticsResult
-for the active snapshot. Discovery is not authorization: with
+for the active snapshot. A task still running at the deadline is cancelled. Discovery is not authorization: with
 SERVICE_AUTH=google_id_token every request carries an ID token for the
 service URL, and the card cannot redirect that token to another origin.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 import uuid
 from dataclasses import dataclass
 
@@ -24,7 +25,15 @@ from a2a.client import (
     ClientFactory,
 )
 from a2a.helpers.proto_helpers import get_data_parts, new_text_part
-from a2a.types import Message, Role, SendMessageRequest, TaskState
+from a2a.types import (
+    AgentCard,
+    CancelTaskRequest,
+    Message,
+    Role,
+    SendMessageRequest,
+    Task,
+    TaskState,
+)
 from pydantic import ValidationError
 
 from app.schemas.analytics import AnalyticsResult
@@ -34,6 +43,10 @@ logger = logging.getLogger("civic.a2a_client")
 
 EXPECTED_AGENT = "civic_analytics"
 DEFAULT_TIMEOUT_S = 20.0
+CANCEL_TIMEOUT_S = 2.0
+CARD_TTL_S = 300.0
+
+_cards: dict[str, tuple[float, AgentCard]] = {}
 
 
 class A2aCallError(Exception):
@@ -99,16 +112,55 @@ def _http_client(headers: dict[str, str], timeout_s: float) -> httpx.AsyncClient
     return httpx.AsyncClient(headers=headers, timeout=timeout_s)
 
 
-async def _delegate(url: str, question: str, timeout_s: float) -> Delegation:
-    headers = await _headers(url)
-    async with _http_client(headers, timeout_s) as http:
-        try:
-            card = await A2ACardResolver(http, url).get_agent_card()
-        except Exception as exc:
-            logger.warning("agent card unavailable: %s", type(exc).__name__)
-            raise A2aCallError("unavailable") from exc
-        check_card(card, url)
-        client = ClientFactory(ClientConfig(httpx_client=http, streaming=False)).create(
+async def _card(http: httpx.AsyncClient, url: str) -> AgentCard:
+    """Agent Card for `url`, checked, and cached for CARD_TTL_S."""
+    cached = _cards.get(url)
+    if cached and time.monotonic() - cached[0] < CARD_TTL_S:
+        return cached[1]
+    try:
+        card = await A2ACardResolver(http, url).get_agent_card()
+    except Exception as exc:
+        logger.warning("agent card unavailable: %s", type(exc).__name__)
+        raise A2aCallError("unavailable") from exc
+    check_card(card, url)
+    _cards[url] = (time.monotonic(), card)
+    return card
+
+
+def _merge(task: Task, event) -> None:
+    """Fold one streamed event into the task as the client has seen it so far."""
+    if event.HasField("task"):
+        task.CopyFrom(event.task)
+    elif event.HasField("status_update"):
+        task.id = task.id or event.status_update.task_id
+        task.status.CopyFrom(event.status_update.status)
+    elif event.HasField("artifact_update"):
+        task.id = task.id or event.artifact_update.task_id
+        task.artifacts.append(event.artifact_update.artifact)
+    else:
+        raise A2aCallError("invalid_result")
+
+
+async def _cancel(client, task_id: str) -> None:
+    """Best-effort CancelTask so the remote agent stops work nobody will read."""
+    if not task_id:
+        return
+    try:
+        async with asyncio.timeout(CANCEL_TIMEOUT_S):
+            await client.cancel_task(CancelTaskRequest(id=task_id))
+    except Exception as exc:
+        logger.warning("a2a cancel failed: %s", type(exc).__name__)
+
+
+async def _delegate(
+    url: str, question: str, deadline: float, timeout_s: float
+) -> Delegation:
+    async with asyncio.timeout_at(deadline):
+        headers = await _headers(url)
+    async with _http_client(headers, timeout_s + CANCEL_TIMEOUT_S) as http:
+        async with asyncio.timeout_at(deadline):
+            card = await _card(http, url)
+        client = ClientFactory(ClientConfig(httpx_client=http, streaming=True)).create(
             card
         )
         request = SendMessageRequest(
@@ -118,17 +170,21 @@ async def _delegate(url: str, question: str, timeout_s: float) -> Delegation:
                 parts=[new_text_part(question)],
             )
         )
-        task = None
+        task = Task()
         try:
-            async for response in client.send_message(request):
-                if response.HasField("task"):
-                    task = response.task
-        except (httpx.TimeoutException, A2AClientTimeoutError) as exc:
+            async with asyncio.timeout_at(deadline):
+                async for event in client.send_message(request):
+                    _merge(task, event)
+        except (TimeoutError, httpx.TimeoutException, A2AClientTimeoutError) as exc:
+            await _cancel(client, task.id)
             raise A2aCallError("timeout") from exc
+        except A2aCallError:
+            raise
         except Exception as exc:
+            _cards.pop(url, None)
             logger.warning("a2a task failed: %s", type(exc).__name__)
             raise A2aCallError("unavailable") from exc
-    if task is None:
+    if not task.id:
         raise A2aCallError("invalid_result")
     return Delegation(
         result=parse_task(task, os.environ.get("ACTIVE_SNAPSHOT_ID", "")),
@@ -142,8 +198,8 @@ async def ask_analytics(question: str) -> Delegation:
     if not url:
         raise A2aCallError("not_configured")
     timeout_s = float(os.environ.get("ANALYTICS_A2A_TIMEOUT_S", DEFAULT_TIMEOUT_S))
+    deadline = asyncio.get_running_loop().time() + timeout_s
     try:
-        async with asyncio.timeout(timeout_s):
-            return await _delegate(url, question, timeout_s)
+        return await _delegate(url, question, deadline, timeout_s)
     except TimeoutError as exc:
         raise A2aCallError("timeout") from exc

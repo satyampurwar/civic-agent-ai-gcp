@@ -28,7 +28,7 @@ import_ids = {
   }
 }
 
-# Phase 11 A2A experiment (a2a.tf); false deletes everything it created.
-# a2a_experiment = true
+# Phase 11 A2A (a2a.tf, ADR 0011); false deletes everything it created.
+# a2a_enabled    = true
 # a2a_image      = "git-0123456789ab"
 # a2a_timeout_s  = 20

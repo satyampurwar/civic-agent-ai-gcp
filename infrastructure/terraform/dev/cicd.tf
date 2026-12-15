@@ -1,6 +1,7 @@
 # GitHub Actions deploys through Workload Identity Federation (no keys).
 # Only a manual run of deploy.yaml on main in this repository gets a token;
-# the deployer can update the four services and push images, nothing more.
+# the deployer can update the four core services (plus civic-analytics-a2a,
+# a2a.tf) and push images, nothing more.
 
 resource "google_service_account" "deployer" {
   account_id      = "civic-deployer"

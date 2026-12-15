@@ -32,3 +32,6 @@ import_ids = {
 # a2a_enabled    = true
 # a2a_image      = "git-0123456789ab"
 # a2a_timeout_s  = 20
+
+# Phase 11 Agent Runtime identity and grants (agent_runtime.tf, ADR 0012).
+# agent_runtime_enabled = true

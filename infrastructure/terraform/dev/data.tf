@@ -32,6 +32,8 @@ locals {
       [for sa in ["civic-agent", "civic-mcp"] : { role = "READER", special_group = null, user_by_email = local.sa_email[sa] }],
       # Phase 11 A2A (a2a.tf); empty unless a2a_enabled.
       [for email in google_service_account.analytics[*].email : { role = "READER", special_group = null, user_by_email = email }],
+      # Phase 11 Agent Runtime (agent_runtime.tf); empty unless agent_runtime_enabled.
+      [for email in google_service_account.runtime[*].email : { role = "READER", special_group = null, user_by_email = email }],
     )
     evaluation = []
   }

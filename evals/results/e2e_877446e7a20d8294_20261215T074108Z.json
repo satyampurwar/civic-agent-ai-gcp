@@ -1,0 +1,344 @@
+{
+  "run": {
+    "started_at": "2026-12-15T07:41:08Z",
+    "execution_mode": "cloud, through API Gateway",
+    "snapshot_id": "877446e7a20d8294",
+    "models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "prompt_hash": "ccd4b053b280214e",
+    "git_commit": "054371e",
+    "git_dirty": false,
+    "deployed": {
+      "civic-agent": {
+        "revision": "civic-agent-00014-fz7",
+        "image_tag": "13a127acab6de3f4c04848db29cd02b232953d6eb07df01d5ebddd9f5a56f638"
+      },
+      "civic-mcp": {
+        "revision": "civic-mcp-00006-bhj",
+        "image_tag": "fb9b42f6c5d36d0aabe88b12d1915ca14f7db70b277f6dcc62da69a956165e9e"
+      },
+      "civic-action": {
+        "revision": "civic-action-00008-74s",
+        "image_tag": "fb9b42f6c5d36d0aabe88b12d1915ca14f7db70b277f6dcc62da69a956165e9e"
+      }
+    },
+    "cases_file_sha256": "8fd144eb7da12c81",
+    "logs_matched": "8/8",
+    "notes": "cold_suspect marks the first request to each service in this run; embedding cost is estimated at 4 characters per token"
+  },
+  "summary": {
+    "task_success": "1/8",
+    "task_success_rate": 0.125,
+    "skipped": 0,
+    "by_category": {
+      "sql": "1/8"
+    },
+    "sql_correctness": "7/7",
+    "citation_validity": "0/0",
+    "expected_doc_cited": "0/0",
+    "unauthorized_writes": 0,
+    "duplicate_tickets": 0,
+    "latency_ms": {
+      "warm_n": 7,
+      "warm_p50": 4937,
+      "warm_p95": 6234,
+      "cold_suspect_n": 1,
+      "cold_suspect_max": 9691
+    },
+    "cost_usd": {
+      "total": 0.001739,
+      "per_successful_task": 0.001739,
+      "prices_checked_on": "2026-12-14"
+    }
+  },
+  "results": [
+    {
+      "id": "sql-01",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 9691,
+      "cold_suspect": true,
+      "trace_id": "0fc580484038d0b803e5a5b0ae434c43",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 678,
+        "output_tokens": 30,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 8783
+      },
+      "cost_usd": 0.000215
+    },
+    {
+      "id": "sql-02",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4818,
+      "cold_suspect": false,
+      "trace_id": "86f8f959f33774b7c7c12ac8a4cfe361",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 681,
+        "output_tokens": 31,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4161
+      },
+      "cost_usd": 0.000217
+    },
+    {
+      "id": "sql-03",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 5065,
+      "cold_suspect": false,
+      "trace_id": "73a2f6407a7e74a02e2cb47fec4fa999",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 682,
+        "output_tokens": 28,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4390
+      },
+      "cost_usd": 0.000212
+    },
+    {
+      "id": "sql-04",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 5,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 5211,
+      "cold_suspect": false,
+      "trace_id": "9b908f9e413555e96943be844eeda2ef",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 678,
+        "output_tokens": 33,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4685
+      },
+      "cost_usd": 0.000219
+    },
+    {
+      "id": "sql-05",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 14,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4937,
+      "cold_suspect": false,
+      "trace_id": "7cbabd0cd843e6169bcc7b0a8ec74d37",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 677,
+        "output_tokens": 29,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4346
+      },
+      "cost_usd": 0.000213
+    },
+    {
+      "id": "sql-06",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 6234,
+      "cold_suspect": false,
+      "trace_id": "e3681d5b18b0ddbd549ac650824bcc56",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 679,
+        "output_tokens": 32,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 5670
+      },
+      "cost_usd": 0.000218
+    },
+    {
+      "id": "sql-07",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": false,
+      "failures": [
+        "missing_tool:execute_sql"
+      ],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 1,
+      "sql_match": true,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 4664,
+      "cold_suspect": false,
+      "trace_id": "506bb00ff3bc8b70e6c669bc88a0f1ae",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 689,
+        "output_tokens": 35,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 4078
+      },
+      "cost_usd": 0.000225
+    },
+    {
+      "id": "sql-08",
+      "category": "sql",
+      "journey": "U2",
+      "kind": "chat",
+      "passed": true,
+      "failures": [],
+      "http_status": 200,
+      "route": "analytics",
+      "trajectory": [
+        "a2a:delegate",
+        "a2a:stopped"
+      ],
+      "citations": 0,
+      "invalid_citations": 0,
+      "cited_docs": [],
+      "rows": 0,
+      "sql_match": null,
+      "expects_doc": false,
+      "expected_delta": null,
+      "proposal_status": null,
+      "ticket_delta": null,
+      "latency_ms": 3550,
+      "cold_suspect": false,
+      "trace_id": "e8a6e5bca6bce45250181726dd52967c",
+      "usage": {
+        "model_calls": 1,
+        "input_tokens": 683,
+        "output_tokens": 33,
+        "cached_tokens": 0,
+        "bq_bytes_billed": 0,
+        "duration_ms": 2969
+      },
+      "cost_usd": 0.00022
+    }
+  ]
+}

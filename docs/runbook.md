@@ -49,6 +49,10 @@ the Console.
 | "The knowledge search is unavailable right now" | Agent Retrieval or embedding call failed | civic-agent WARNING/ERROR logs; APIs & Services → Vector Search metrics | Retry; check quota and the `civicRetrievalReader` binding |
 | "The request lookup is unavailable right now" | civic-mcp down, cold, or auth failure; trajectory `lookup_request:failed` | civic-mcp logs for the trace; Cloud Run → civic-mcp → Revisions | Retry (cold start); check run.invoker for civic-agent on civic-mcp |
 | "The request data is unavailable right now" | BigQuery `permission_denied` or failure | `bq_query` / `bq_query_rejected`; BigQuery → Job history | Check Data Viewer on `serving` and the view authorization |
+| "The request data is unavailable right now", trajectory `a2a:<code>` (A2A on) | Remote analytics agent failed: `timeout` (past `ANALYTICS_A2A_TIMEOUT_S`, task cancelled); `unavailable` (service down, 401/403); `unexpected_agent` (card names another agent or origin); `task_not_completed`, `invalid_result` or `provenance` (wrong snapshot); `auth_unavailable` (no ID token); `not_configured` | `a2a_delegation` in civic-agent and `a2a_task` in `civic-analytics-a2a` for the same trace; Cloud Run → civic-analytics-a2a → Logs | Retry (cold start about 5 s); check run.invoker for civic-agent and `A2A_CALLER_SUBJECTS`/`A2A_TOKEN_AUDIENCE` on the service; timeout must be 20 s (`a2a_timeout_s`); to fall back, `a2a_enabled = false` and apply |
+| "I can't help with that request…" (route `blocked`) | Model Armor matched the message; no model call was made | `model_armor` log: `screen_stage` `prompt`, `screen_filters` | Expected for attacks; if a benign question is blocked, record it and review the template's confidence levels in Security → Model Armor |
+| "I couldn't return that answer because it did not pass a safety check" | Model Armor matched the answer; citations and rows dropped | `model_armor` log: `screen_stage` `response`, `screen_filters` | Review the question and the filters that matched |
+| Proposal refused with `screening_unavailable` | Model Armor call failed or timed out (2 s); answers still work, proposals are off for that turn | `model_armor` `screen_outcome` `error`; Model Armor API status; `roles/modelarmor.user` on civic-agent | Retry; check the template name in `MODEL_ARMOR_TEMPLATE` |
 | "would scan more data than this assistant is allowed to" | Dry run over 100 MB (`over_budget`) | `bq_query_rejected` | Expected guard; narrow the question |
 | "covers requests created … only" | Dates outside the snapshot (`out_of_coverage`) | — | Expected |
 | "I could not finish this request within the step limit" | More than 8 model calls in a turn | `chat_turn` `model_calls` | Investigate the loop in the trace before raising `MAX_AGENT_STEPS` |
@@ -134,7 +138,8 @@ deliveries keep failing.
 
 1. Push the change to `main` and wait for **Actions → CI** to pass.
 2. **Actions → Deploy (dev) → Run workflow**, branch `main`; choose the
-   services (default all four) (**owner approval**).
+   services (default the four core services plus `civic-analytics-a2a`;
+   drop it when `a2a_enabled` is false) (**owner approval**).
 3. The run summary lists the image tag and digest and each service's
    previous and new revision. Afterwards check `terraform plan` (no
    changes) and, if behaviour changed, run `scripts/eval_cases.py`.

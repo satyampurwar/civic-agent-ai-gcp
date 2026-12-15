@@ -21,3 +21,7 @@ Additional:
   [0008](0008-observability-and-evaluation.md), accepted
 - Terraform by import, credential-free CI, manual WIF deploy —
   [0009](0009-terraform-import-and-cicd.md), accepted
+- Model Armor screening of messages and answers —
+  [0010](0010-model-armor-screening.md), accepted
+- Analytics specialist as a remote A2A agent —
+  [0011](0011-a2a-remote-analytics-agent.md), accepted

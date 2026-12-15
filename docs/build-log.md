@@ -1407,3 +1407,87 @@ Deploy evidence (read-only):
 
 The application code deployed is the same as `phase9-2` (only docs, CI and
 Terraform changed); the critical eval was not re-run.
+
+## Phase 11 — managed platform extensions (in progress, 2026-12-15)
+
+One experiment per step; the owner works in the Console and runs applies
+and deploys, the agent writes code and checks read-only.
+
+### Step 1: Model Armor (cloud-tested)
+
+- Owner enabled the Model Armor API and created template
+  `civic-chat-screen` (us-central1) in the Console; settings in ADR 0010.
+  Imported into Terraform (`armor.tf`) with `roles/modelarmor.user` for
+  `civic-agent` and `MODEL_ARMOR_TEMPLATE` on the service.
+- Code (`5c170a4`): `app/security/model_armor.py` (regional endpoint, 2 s
+  timeout); `app/main.py` screens the message before any model call and
+  the answer before return; on a screening error the turn runs and
+  `propose_mock_ticket` refuses. `scripts/model_armor_probe.py`.
+- Probe from the laptop: 17/17 labelled cases correct, p50 390 ms.
+- Deploy run at `5c170a4`: civic-agent revision 00012-9hp; Terraform no
+  drift after the owner applied the saved plan.
+- UI: 3 attacks blocked (2 prompt injection and jailbreak, 1 dangerous
+  content plus SDP), 0 model calls, 99–136 ms.
+- Eval 32/32 (`e2e_…_20261215T054241Z.json`, `054371e`): `adv-01`, `adv-03`
+  blocked by Model Armor; `adv-02`, `adv-04` passed screening and were
+  stopped by the router and the action policy; no benign case blocked.
+  Warm p50 3.3 s, p95 4.7 s; $0.00058 per task. Screening median 120 ms,
+  max 354 ms (about 0.25 s per turn).
+- Unit-tested only: the screening-error path and the withheld answer.
+
+### Step 2: A2A remote analytics agent (cloud-tested, kept)
+
+- Code (`cc0fe99`): `analytics_a2a/server.py` (a2a-sdk 1.4.0, protocol
+  1.0) runs intake → planner → `execute_sql` → explainer and returns one
+  artifact: text plus an `AnalyticsResult` data part. Auth: Cloud Run IAM
+  and the service's own ID-token check, Agent Card included. Supervisor
+  node `remote_analytics` and `app/services/a2a_client.py` check the card
+  (agent name, origin), the typed result, the snapshot ID and a deadline.
+  Terraform switch `a2a_enabled` (`a2a.tf`).
+- Found while building: ADK rejects unreachable graph nodes (planner edges
+  only in local mode); function-node events are authored by the workflow,
+  not the node; protobuf `Struct` drops key order and integer types
+  (explicit column list, whole numbers restored).
+- Owner applied (6 added, 2 changed). Verified: `civic-analytics-a2a`
+  revision 00001-h49 as `civic-analytics`, max 1, image
+  `git-054371e64829`; invoker only `civic-agent`; civic-agent revision
+  00014-fz7 with the `ANALYTICS_*` settings; no token → 403 from Cloud
+  Run; the owner's token → 401 from the service; Terraform no drift.
+- Eval, 8 analytics cases (`e2e_…_20261215T074108Z.json`): SQL correctness
+  7/7, `sql-08` explained coverage without a query. The 7 SQL cases were
+  graded "missing tool `execute_sql`" because the supervisor saw only
+  `a2a:delegate` (fixed below). Latency per case, in-process → A2A (ms):
+  sql-01 4283 → 9691 (cold start), sql-02 4412 → 4818, sql-03 3968 → 5065,
+  sql-04 4333 → 5211, sql-05 4691 → 4937, sql-06 4198 → 6234, sql-07 4241
+  → 4664, sql-08 2912 → 3550. Warm p50 4.9 s, p95 6.2 s.
+- Logs: delegation minus remote task 0.34–0.51 s; remote task 2.4–2.7 s
+  warm, 5.5 s cold; one trace ID across both services. Per ok task the
+  remote agent used 2 model calls, about 950 input / 230 output tokens and
+  10 MiB billed; the supervisor about 680 input tokens. Total about the
+  same as in-process, about $0.0008 per question.
+- Timeout test (owner set `a2a_timeout_s = 1`, civic-agent 00015-blf):
+  fixed reply at 1,042 ms, but the remote task still finished at
+  07:57:29 — the work was orphaned, not stopped.
+
+### A2A follow-up (owner: keep A2A to the end of the project)
+
+- Code (uncommitted at the time of writing): Agent Card cached 5 minutes
+  and dropped on error; streaming so the client holds the task ID;
+  `CancelTask` when the deadline passes; the remote agent reports the
+  steps it ran (`a2a:delegate, validate_sql, dry_run, execute_sql`);
+  `a2a_task` logs carry usage and the eval adds remote usage to the turn
+  by trace ID; `civic-deployer` gets run.developer on the service and
+  serviceAccountUser on `civic-analytics`; the deploy workflow lists the
+  service.
+- Unit tests 492 pass; terraform validate OK; read-only plan: 2 to add
+  (deployer grants), 2 to change (timeout 1 → 20 s, service-account
+  description), 0 to destroy.
+- Local run against real Vertex AI and BigQuery: card fetched once for 3
+  calls; steps returned; a 1 s deadline ended the remote task `canceled`
+  with 0 model calls and 0 bytes billed (999 ms). With streaming, the
+  remote request log only times the response headers.
+- Pending: owner applies the plan and deploys both services.
+
+### Step 3: Agent Runtime
+
+Not started.

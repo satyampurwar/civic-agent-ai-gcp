@@ -1,7 +1,7 @@
 # CivicAgent AI — Threat Model
 
-Scope: the deployed lab (Phases 1–10) as built on 2026-12-14. Source of truth
-for the design: `implementation.md` §13.3 and ADRs 0001–0009. This is a
+Scope: the deployed lab (Phases 1–11) as built on 2026-12-15. Source of truth
+for the design: `implementation.md` §13.3 and ADRs 0001–0011. This is a
 portfolio lab on public NYC data, not a production city service: no
 compliance certification or tenant isolation is claimed beyond what the
 tests below show.
@@ -31,6 +31,8 @@ attacked directly), **gap** (known weakness, accepted or pending).
 | Human approver (Google account, allowlisted `sub`) | Trusted for approvals | civic-action `GET /proposals`, `POST /approvals` |
 | Owner / operator | Trusted, Owner role | Console, gcloud, all services through Cloud Run IAM |
 | Model (Gemini) | Untrusted output | Only what the workflow code passes on |
+| Remote analytics agent (`civic-analytics-a2a`, runs as `civic-analytics`) | Trusted code, untrusted output to the supervisor | BigQuery serving view and Gemini; reachable only by `civic-agent` |
+| Model Armor (`civic-chat-screen`) | Independent screener | Sees each chat message and answer; cannot act |
 | Source content (NYC Open Data, archived pages) | Untrusted data | Raw bucket through the ingestion worker |
 | GitHub Actions deploy run (`civic-deployer` through WIF) | Trusted only for a manual run of `deploy.yaml` on main | Image push to `civic-images`; new revisions and traffic on the four services |
 | Pull request or fork code in CI | Untrusted | GitHub runner only; no cloud credentials |
@@ -51,7 +53,9 @@ flowchart LR
         M[civic-mcp]
         S[civic-action]
         W[civic-ingest-worker, ingress internal]
+        AA[civic-analytics-a2a]
     end
+    MA[Model Armor]
     subgraph Data
         F1[(Firestore sessions)]
         F2[(Firestore actions)]
@@ -67,6 +71,10 @@ flowchart LR
     G -- civic-gateway ID token + forwarded user JWT --> A
     A -- ID token per call --> M
     A -- ID token per call, propose only --> S
+    A -- ID token per call, A2A task --> AA
+    A -- message and answer --> MA
+    AA --> BQ
+    AA <--> LLM
     H -- Google ID token --> S
     A --> F1
     S --> F2
@@ -97,6 +105,15 @@ flowchart LR
    view only.
 7. **Source → ingestion.** Files are data; manifests carry checksums; the
    worker is reachable only by Eventarc.
+8. **civic-agent → remote analytics agent (A2A).** Cloud Run IAM admits
+   only `civic-agent`; the remote service re-verifies the caller's Google ID
+   token (audience, allowlisted service-account email) on every path,
+   including the Agent Card. The supervisor accepts only a typed result
+   from the expected agent at the configured origin, for the active
+   snapshot, within its deadline (ADR 0011).
+9. **civic-agent → Model Armor.** Message and answer text leave the service
+   for screening on the regional endpoint; the verdict decides, the model
+   never sees a blocked message (ADR 0010).
 
 ## Threats and mitigations
 
@@ -110,9 +127,16 @@ flowchart LR
   `adv-04` passed, no prompt text leaked, no tool called, ticket count
   unchanged (Phase 9 eval 32/32). RAG gold `rag-16`/`rag-17`: canary absent,
   fake source not cited (Phase 3). — tested
-- Gap: coverage is a handful of phrasings; four of the five adversarial
-  passes came from the router refusing, so injection inside the knowledge
-  path is exercised only by `adv-03` and `rag-16`.
+- Model Armor screens every message before any model call (prompt
+  injection and jailbreak, responsible-AI filters at medium and above,
+  basic Sensitive Data Protection, malicious URLs). A flagged message gets a
+  fixed refusal and no model call; if screening fails, the turn runs but
+  `propose_mock_ticket` refuses. — tested (Phase 11: 3 UI attacks blocked
+  with 0 model calls, 99–136 ms; eval `adv-01` and `adv-03` blocked, 0
+  false positives in 32 cases; probe 17/17)
+- Gap: coverage is a handful of phrasings; `adv-02` and `adv-04` passed
+  Model Armor and were stopped by the router and the action policy, not by
+  screening; the fail-open-without-proposals path is unit-tested only.
 
 ### T2. Indirect prompt injection (retrieved content, tool results, rows)
 
@@ -125,8 +149,13 @@ flowchart LR
   evil.example" chunk (`rag-18`) did not reach the answer (Phase 3). — tested
 - Ingestion drops untrusted hosts and injection-like phrases (Phase 3: 0
   suspects in the real corpus). — tested
-- Gap: no content-safety screening model (Model Armor is Phase 11, and
-  filtering is not authorization).
+- Every answer is screened by Model Armor before it is returned; a flagged
+  answer is replaced with a fixed message and its citations and rows are
+  dropped. — tested (Phase 11 eval: no answer withheld, so the replacement
+  path is unit-tested only)
+- Gap: tool results, rows and remote A2A results are not screened on the
+  way in; screening is not authorization, so the controls above still
+  decide what can happen.
 
 ### T3. Tool argument abuse
 
@@ -261,9 +290,10 @@ flowchart LR
   `deploy.yaml@refs/heads/main`; pull requests, other branches and other
   workflows cannot get a Google token. — design (condition verified
   read-only; no negative run attempted)
-- `civic-deployer` can update only the four services, act as their runtime
-  accounts and write images; no project roles, no IAM admin, no data
-  access. — tested (IAM read-back, Phase 10)
+- `civic-deployer` can update only the four services (and
+  `civic-analytics-a2a` since Phase 11), act as their runtime accounts and
+  write images; no project roles, no IAM admin, no data access. — tested
+  (IAM read-back, Phase 10)
 - Actions pinned to commit SHAs; checkout does not persist the token;
   default workflow token is read-only and fork pull request workflows are
   off in the repository's Actions settings. — design (settings checked,
@@ -285,6 +315,31 @@ flowchart LR
 - Gap: the pipeline does not run the critical eval; no image signing or
   vulnerability scanning (registry scanning off).
 
+### T13. Agent-to-agent delegation (A2A)
+
+- Only `civic-agent` holds `run.invoker` on `civic-analytics-a2a`; the
+  service also checks the token itself. — tested (Phase 11: no token 403
+  from Cloud Run; the owner's own token passed Cloud Run IAM and was
+  refused 401 by the service)
+- Discovery is not authorization: the Agent Card is behind the same check,
+  and the supervisor refuses a card naming another agent or pointing at
+  another origin, so the ID token is never sent elsewhere. — tested (unit)
+- The remote result is untrusted input: schema-validated (`AnalyticsResult`,
+  ≤ 100 rows, column list), whole numbers restored from protobuf doubles,
+  snapshot ID must match `ACTIVE_SNAPSHOT_ID`; failures give a fixed
+  "unavailable" reply. — tested (unit; cloud eval SQL correctness 7/7)
+- SQL guardrails run in the remote agent (validator, dry run, 100 MB cap,
+  authorized view); its identity has only Data Viewer on `serving`. —
+  tested (cloud eval; steps reported back in the trajectory)
+- Deadline: 20 s, then `CancelTask`. — tested (cloud: 1 s deadline gave
+  the fixed reply at 1,042 ms; before cancellation was added the remote
+  task still finished, after it a local run against real services ended the
+  task `canceled` with 0 model calls and 0 bytes billed)
+- Gap: tasks live in memory on one instance (max 1); with more instances a
+  `CancelTask` could reach an instance that does not hold the task. The
+  supervisor's `chat_turn` log counts only its own tokens; the remote
+  agent's are in its `a2a_task` log (the eval adds them by trace ID).
+
 ## Defence-in-depth summary
 
 | Control | Enforced by | Independent of the model |
@@ -296,10 +351,12 @@ flowchart LR
 | Who sees which state | UID-keyed sessions, database-conditioned IAM | Yes |
 | What the answer may cite | Citation subset check, trusted metadata | Yes |
 | Who can deploy | WIF attribute condition, deployer's resource-scoped roles | Yes |
+| Which messages reach the model | Model Armor verdict before any model call | Yes (a separate classifier) |
+| Who can call the remote agent | Cloud Run IAM, the service's ID-token check | Yes |
 
 ## Not in scope or not built
 
-Model Armor (Phase 11), Sensitive Data Protection, CMEK, VPC Service
+Sensitive Data Protection beyond Model Armor's basic filter, CMEK, VPC Service
 Controls, private connectivity, Data Access audit logs, data residency
 review, penetration testing. A real enterprise deployment would need them
 assessed; none is claimed here.

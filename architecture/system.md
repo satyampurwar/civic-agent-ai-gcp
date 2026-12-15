@@ -24,6 +24,9 @@ Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 | Terraform `infrastructure/terraform/dev/` (75 imported resources, GCS state) | cloud-tested (Phase 10, ADR 0009): no drift after import and after a pipeline deploy |
 | GitHub Actions CI (`ci.yaml`, no cloud credentials) | cloud-tested (Phase 10): green on GitHub |
 | Manual deploy through WIF (`deploy.yaml`, `civic-deployer`) | cloud-tested (Phase 10): one run on main, four services rolled, smoke test passed |
+| Model Armor screening of messages and answers (`app/security/model_armor.py`) | cloud-tested (Phase 11, ADR 0010): template `civic-chat-screen`; eval 32/32, attacks blocked before any model call |
+| Remote analytics agent over A2A (`analytics_a2a/`, `app/services/a2a_client.py`) | cloud-tested (Phase 11, ADR 0011): private Cloud Run `civic-analytics-a2a`, switch `a2a_enabled`; kept until project end. Card cache, streaming and cancellation local-tested against real services, not yet deployed |
+| Agent Runtime comparison | planned (Phase 11 Step 3) |
 | Everything else | planned |
 
 Deployment and identity: ADR 0005. One image runs all three services; every
@@ -39,8 +42,9 @@ requires authentication.
 flowchart TD
     U[Identity Platform user, local Next.js UI] --> E[API Gateway civic-gw: POST /chat only]
     E -- civic-gateway ID token + forwarded user token --> O[Private Cloud Run civic-agent: FastAPI + ADK supervisor]
+    O -- message before any model call, answer before return --> MA[Model Armor template]
     O --> K[Knowledge specialist]
-    O --> Q[Analytics specialist]
+    O -- A2A task when a2a_enabled --> Q[Analytics specialist: private Cloud Run civic-analytics-a2a, or in-process]
     O --> L[Lookup specialist]
     O --> P[Proposal specialist]
     K --> B[Agent Retrieval collection: exact vector search]
@@ -220,9 +224,39 @@ flowchart LR
     TF --> GCP[IAM, data, Cloud Run config, Eventarc, gateway, monitoring]
 ```
 
+## Screening and remote analytics (Phase 11, as built)
+
+[ADR 0010](adr/0010-model-armor-screening.md),
+[ADR 0011](adr/0011-a2a-remote-analytics-agent.md). With `a2a_enabled`
+false, analytics runs in-process as in the Phase 6 workflow.
+
+```mermaid
+sequenceDiagram
+    participant A as civic-agent (supervisor)
+    participant MA as Model Armor
+    participant R as Cloud Run IAM
+    participant AA as civic-analytics-a2a (civic-analytics)
+    participant BQ as BigQuery serving view
+    A->>MA: screen message
+    MA-->>A: match → fixed refusal, no model call
+    A->>A: router → analytics
+    A->>R: GET Agent Card (ID token; cached 5 min)
+    R->>AA: invoker check passed
+    AA->>AA: verify ID token: audience, allowlisted caller
+    AA-->>A: card (name civic_analytics, same origin) else refuse
+    A->>AA: SendStreamingMessage (question)
+    AA-->>A: Task submitted (task ID)
+    AA->>AA: planner → validator → dry run
+    AA->>BQ: capped query
+    AA-->>A: artifact: summary + AnalyticsResult, task completed
+    A->>A: validate schema and snapshot ID; past 20 s → CancelTask, fixed reply
+    A->>MA: screen answer
+    MA-->>A: match → withheld message
+```
+
 ## Security and operations
 
-Threat model (trust boundaries, assets, threats T1–T12 with tested
+Threat model (trust boundaries, assets, threats T1–T13 with tested
 mitigations and known gaps): [security.md](security.md). Failure runbook:
 [../docs/runbook.md](../docs/runbook.md).
 
@@ -238,7 +272,8 @@ mitigations and known gaps): [security.md](security.md). Failure runbook:
 - **Terraform by import** with remote state; deploys only through a manual
   workflow that authenticates with Workload Identity Federation.
 - **Cloud Run first** for the stable demo; Agent Runtime, A2A and Model Armor
-  are P1 thin slices.
+  are P1 thin slices. Model Armor and the A2A remote analytics agent stay
+  on; Agent Runtime is a same-day comparison.
 
 ## Scaffold baseline (Phase 0)
 

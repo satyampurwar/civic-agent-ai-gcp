@@ -45,7 +45,7 @@ locals {
       memory      = "1Gi"
       concurrency = 80
       timeout     = "60s"
-      env = merge(local.trace_env, {
+      env = merge(local.trace_env, local.agent_a2a_env, {
         ACTION_SERVICE_URL          = local.run_url["civic-action"]
         ACTIVE_SNAPSHOT_ID          = local.snapshot.id
         APP_ENV                     = "cloud"

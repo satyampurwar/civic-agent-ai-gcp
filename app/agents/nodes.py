@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import UTC, datetime
 
 from google.adk import Event
@@ -299,7 +300,10 @@ def _markdown_table(rows: list[dict]) -> str:
 
 def analytics_answer(node_input, ctx):
     """Append the exact rows, SQL and coverage under the model's summary."""
-    result = ctx.state.get("analytics") or {}
+    return Event(message=_analytics_details(ctx.state.get("analytics") or {}))
+
+
+def _analytics_details(result: dict) -> str:
     parts = []
     if result.get("rows"):
         parts.append(_markdown_table(result["rows"]))
@@ -315,7 +319,60 @@ def analytics_answer(node_input, ctx):
         f"(snapshot {result.get('snapshot_id', '')}), "
         f"{result.get('bytes_processed') or 0:,} bytes processed."
     )
-    return Event(message="\n\n".join(parts))
+    return "\n\n".join(parts)
+
+
+async def remote_analytics(node_input, ctx):
+    """Delegate an analytics question to the remote A2A agent (Phase 11).
+
+    The remote agent plans, validates and runs the SQL; this node accepts
+    only a typed result for the active snapshot within the deadline and
+    renders it exactly like the in-process path.
+    """
+    from app.services.a2a_client import EXPECTED_AGENT, A2aCallError, ask_analytics
+    from observability import log_event
+
+    started = time.monotonic()
+    try:
+        delegation = await ask_analytics(ctx.state.get("question", ""))
+    except A2aCallError as exc:
+        log_event(
+            logger,
+            "a2a_delegation",
+            logging.WARNING,
+            agent_name=EXPECTED_AGENT,
+            status="error",
+            error_code=exc.code,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        yield Event(
+            message=ANALYTICS_ERRORS["unavailable"],
+            state={"trajectory": [f"a2a:{exc.code}"]},
+        )
+        return
+    result = delegation.result
+    log_event(
+        logger,
+        "a2a_delegation",
+        agent_name=EXPECTED_AGENT,
+        a2a_task_id=delegation.task_id,
+        status=result.status,
+        rows=len(result.rows),
+        snapshot_id=result.snapshot_id or None,
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
+    if result.status == "stopped":
+        yield Event(
+            message=result.summary,
+            state={"trajectory": ["a2a:delegate", "a2a:stopped"]},
+        )
+        return
+    analytics = result.model_dump(exclude={"status", "summary", "columns"})
+    yield Event(
+        message=result.summary,
+        state={"analytics": analytics, "trajectory": ["a2a:delegate"]},
+    )
+    yield Event(message=_analytics_details(analytics))
 
 
 def analytics_done(node_input):

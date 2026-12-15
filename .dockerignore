@@ -3,6 +3,7 @@
 !pyproject.toml
 !uv.lock
 !app/
+!analytics_a2a/
 !approvals/
 !mcp_server/
 !ingestion/

@@ -53,6 +53,8 @@ FIELDS = frozenset(
         "screen_stage",
         "screen_outcome",
         "screen_filters",
+        "a2a_task_id",
+        "a2a_state",
     }
 )
 MAX_MESSAGE_CHARS = 500

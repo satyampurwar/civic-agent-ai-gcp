@@ -27,3 +27,8 @@ import_ids = {
     server_errors     = "POLICY_ID"
   }
 }
+
+# Phase 11 A2A experiment (a2a.tf); false deletes everything it created.
+# a2a_experiment = true
+# a2a_image      = "git-0123456789ab"
+# a2a_timeout_s  = 20

@@ -26,9 +26,13 @@ locals {
     { role = "WRITER", special_group = "projectWriters", user_by_email = null },
   ]
   dataset_extra_access = {
-    raw        = [{ role = "WRITER", special_group = null, user_by_email = local.sa_email["civic-ingest"] }]
-    curated    = [{ role = "WRITER", special_group = null, user_by_email = local.sa_email["civic-ingest"] }]
-    serving    = [for sa in ["civic-agent", "civic-mcp"] : { role = "READER", special_group = null, user_by_email = local.sa_email[sa] }]
+    raw     = [{ role = "WRITER", special_group = null, user_by_email = local.sa_email["civic-ingest"] }]
+    curated = [{ role = "WRITER", special_group = null, user_by_email = local.sa_email["civic-ingest"] }]
+    serving = concat(
+      [for sa in ["civic-agent", "civic-mcp"] : { role = "READER", special_group = null, user_by_email = local.sa_email[sa] }],
+      # Phase 11 A2A experiment (a2a.tf); empty unless it is on.
+      [for email in google_service_account.analytics[*].email : { role = "READER", special_group = null, user_by_email = email }],
+    )
     evaluation = []
   }
 }

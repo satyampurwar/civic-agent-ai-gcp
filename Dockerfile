@@ -2,6 +2,7 @@
 #   civic-agent   python -m app.main            (default)
 #   civic-mcp     python -m mcp_server.server
 #   civic-action  python -m approvals.main
+#   civic-analytics-a2a  python -m analytics_a2a.server  (Phase 11 experiment)
 # Configuration comes only from Cloud Run environment variables and the
 # attached service account; .dockerignore keeps .env and credentials out.
 
@@ -22,6 +23,7 @@ WORKDIR /code
 
 COPY --from=build /code/.venv /code/.venv
 COPY app ./app
+COPY analytics_a2a ./analytics_a2a
 COPY approvals ./approvals
 COPY mcp_server ./mcp_server
 COPY ingestion ./ingestion

@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       services:
-        description: Space-separated Cloud Run services to roll to the new image (drop civic-analytics-a2a if a2a_enabled is false)
-        required: true
+        description: Space-separated Cloud Run services to roll to the new image (drop civic-analytics-a2a if a2a_enabled is false; empty skips Cloud Run)
+        required: false
         default: civic-agent civic-mcp civic-action civic-ingest-worker civic-analytics-a2a
+      agent_runtime:
+        description: Also update the civic-agent-runtime Agent Runtime agent from this commit (needs agent_runtime_enabled)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +28,7 @@ jobs:
 
   deploy:
     needs: ci
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.services != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -110,3 +114,37 @@ jobs:
             gcloud run services update-traffic "$s" --region "$REGION" --to-revisions "$prev=100" --quiet
             echo "Rolled back $s to $prev" >> "$GITHUB_STEP_SUMMARY"
           done < previous.txt
+
+  # Agent Runtime builds its own image from source (ADR 0012), so this job
+  # skips the Docker steps. It only updates the existing agent; creating it
+  # stays manual and the deployer's role cannot create or delete agents.
+  agent-runtime:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && inputs.agent_runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Update Agent Runtime
+        run: |
+          uv sync --locked --no-dev
+          uv run --no-sync python scripts/agent_runtime_deploy.py --update-only | tee deploy.log
+          echo "Agent Runtime: $(tail -n 1 deploy.log | sed 's|.*/reasoningEngines/|agent |') at commit ${GITHUB_SHA::12}" >> "$GITHUB_STEP_SUMMARY"

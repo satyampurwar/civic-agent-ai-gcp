@@ -43,7 +43,7 @@ jobs:
         run: |
           for s in $SERVICES; do
             case "$s" in
-              civic-agent|civic-mcp|civic-action|civic-ingest-worker) ;;
+              civic-agent|civic-mcp|civic-action|civic-ingest-worker|civic-analytics-a2a) ;;
               *) echo "unknown service: $s"; exit 1 ;;
             esac
           done

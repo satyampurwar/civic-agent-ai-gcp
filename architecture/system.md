@@ -254,9 +254,27 @@ sequenceDiagram
     MA-->>A: match → withheld message
 ```
 
+## Agent Runtime host (Phase 11, as built)
+
+[ADR 0012](adr/0012-agent-runtime-read-only-supervisor.md),
+[docs/agent-runtime.md](../docs/agent-runtime.md). A second, read-only host
+for the same workflow; Cloud Run stays the production path.
+
+```mermaid
+flowchart LR
+    O[Owner / IAM caller] -->|reasoningEngines.query| AR[civic-agent-runtime<br/>AdkApp, civic-runtime]
+    AR --> S[(Managed sessions)]
+    AR --> G[Gemini]
+    AR --> V[Agent Retrieval]
+    AR --> BQ[BigQuery serving view]
+    AR -->|ID token| MCP[civic-mcp]
+    AR -. read_only_deployment .-x ACT[civic-action]
+    GH[Deploy workflow<br/>agent-runtime job] -->|update only| AR
+```
+
 ## Security and operations
 
-Threat model (trust boundaries, assets, threats T1–T13 with tested
+Threat model (trust boundaries, assets, threats T1–T14 with tested
 mitigations and known gaps): [security.md](security.md). Failure runbook:
 [../docs/runbook.md](../docs/runbook.md).
 
@@ -272,8 +290,8 @@ mitigations and known gaps): [security.md](security.md). Failure runbook:
 - **Terraform by import** with remote state; deploys only through a manual
   workflow that authenticates with Workload Identity Federation.
 - **Cloud Run first** for the stable demo; Agent Runtime, A2A and Model Armor
-  are P1 thin slices. Model Armor and the A2A remote analytics agent stay
-  on; Agent Runtime is a same-day comparison.
+  are P1 thin slices. Model Armor, the A2A remote analytics agent and the
+  read-only Agent Runtime host all stay on by owner decision.
 
 ## Scaffold baseline (Phase 0)
 

@@ -139,7 +139,8 @@ deliveries keep failing.
 1. Push the change to `main` and wait for **Actions → CI** to pass.
 2. **Actions → Deploy (dev) → Run workflow**, branch `main`; choose the
    services (default the four core services plus `civic-analytics-a2a`;
-   drop it when `a2a_enabled` is false) (**owner approval**).
+   drop it when `a2a_enabled` is false); tick "Update Agent Runtime" to
+   update `civic-agent-runtime` too (**owner approval**).
 3. The run summary lists the image tag and digest and each service's
    previous and new revision. Afterwards check `terraform plan` (no
    changes) and, if behaviour changed, run `scripts/eval_cases.py`.
@@ -160,6 +161,24 @@ deliveries keep failing.
 2. Confirm with a lookup turn and the `chat_turn` log (`revision` field).
 3. The next pipeline deploy sends traffic to the latest revision again.
 4. Rolling back an image does not roll back Firestore or BigQuery data.
+
+## Agent Runtime (civic-agent-runtime)
+
+Read-only second host (ADR 0012, `docs/agent-runtime.md`); users are not
+affected by its failures.
+
+| Symptom | Likely cause | Response |
+|---|---|---|
+| Deploy: "container failed to start" | Startup import error; read the container logs (`aiplatform.googleapis.com/ReasoningEngine`, not `Step #` lines). Seen once: missing `google-cloud-aiplatform` | Fix the requirements or code and run again; a failed create leaves no agent |
+| Workflow job: "No agent named civic-agent-runtime" | The agent was deleted | Create it manually with the script (**owner**) |
+| Workflow job: permission denied | `agent_runtime_enabled` false or the deployer role or actAs missing | `terraform plan`; restore through Terraform |
+| Proposal answered "answers questions only" | Expected: the host is read-only | Use the web app |
+| Slow first answer | Agent or `civic-mcp` scaled to zero | Expected at min 0 |
+
+Rollback: each update adds a runtime revision and traffic follows the
+latest. Pinning an earlier revision through the update's traffic
+setting is possible but untested; until then, re-run the workflow on the
+last good commit.
 
 ## Infrastructure drift
 

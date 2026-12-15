@@ -21,7 +21,7 @@ credit balance, expiry, account email) belong in gitignored
 | 8 | API edge and frontend | **Cloud-tested**: Identity Platform users, API Gateway `civic-gw`, gateway-only civic-agent (`phase8-1`); end-to-end 31/32 (one script expectation fixed); local Next.js UI used against the gateway; serving `phase8-2` | 2026-12-14 | `9fab6d2`, `0181710`, `8b14851`, `01f6022`, `56d7e1d`, `c921b10` |
 | 9 | AgentOps, security and FinOps | **Complete (gate)**: part 1 (structured logs, Cloud Trace, usage accounting) cloud-tested on `phase9-1`/`phase9-2`; part 2 (32-case evaluation) cloud-tested, 32/32; part 3 threat model and runbook; part 4 metrics, alerts, dashboard, TTL and budget set up | 2026-12-14 (parts 1–4) | `dda8ea2`, `fb37ac3`, `f8e6683` |
 | 10 | Terraform and CI/CD | **Complete (gate)**: 75 existing resources imported into Terraform with GCS state, no drift; credential-free CI green on GitHub; manual WIF deploy rolled all four services and passed its smoke test | 2026-12-14 | `346833e`, `c865a1c`, `2eeb915` |
-| 11 | Managed platform extensions | **In progress**: Step 1 Model Armor cloud-tested (eval 32/32); Step 2 A2A remote analytics agent cloud-tested and kept by owner decision (hardening code pending deploy); Step 3 Agent Runtime not started | 2026-12-15 (Steps 1–2) | `5c170a4`, `cc0fe99`, `054371e` |
+| 11 | Managed platform extensions | **In progress**: Step 1 Model Armor cloud-tested (eval 32/32); Step 2 A2A remote analytics agent cloud-tested and kept by owner decision; Step 3 read-only Agent Runtime host cloud-tested and kept by owner decision (rollback through runtime revisions untested) | 2026-12-15 (Steps 1–3) | `5c170a4`, `cc0fe99`, `054371e`, `a193b22`, `2a50aba`, `051af31`, `566c93c` |
 
 ## GCP resources created
 
@@ -111,6 +111,7 @@ Created by the owner in the Console; verified read-only by the agent.
 | 2026-12-14 | Phase 10 (state bucket, 169 KB; two Terraform applies, API reads only; 3 GitHub Actions runs, about 14 runner minutes on GitHub's included minutes; one image push, registry now 331 MB in total; four cold revisions at min 0; no model calls, no BigQuery queries) | not yet reported (expected $0.00: storage under free allowances, STS free) | — | — | `gcloud artifacts repositories describe`, `gcloud storage du`, GitHub job timings; check Billing → Reports after 24 h |
 | 2026-12-15 | Phase 11 Step 1 Model Armor (probe: 17 checks; 3 UI attacks; eval 32 turns, 2 checks each; one pipeline deploy; Terraform apply with import) | not yet reported (eval $0.00058 per task at list price by the run's own accounting; Model Armor within the 2M-token monthly free allowance, $0) | — | — | `evals/results/e2e_877446e7a20d8294_20261215T054241Z.json`, `model_armor` logs; check Billing → Reports after 24 h |
 | 2026-12-15 | Phase 11 Step 2 A2A (one new Cloud Run service at min 0; 2 applies; 8-case analytics eval plus a few UI and local runs: per remote task about 2 model calls, 950 input / 230 output tokens and 10 MiB billed; timeout tests) | not yet reported (about $0.0008 per analytics question, the same tokens as in-process split across two services; BigQuery within the free tier) | — | — | `a2a_task` and `chat_turn` logs, `evals/results/e2e_877446e7a20d8294_20261215T074108Z.json`; check Billing → Reports after 24 h |
+| 2026-12-15 | Phase 11 Step 3 Agent Runtime (2 deploys and 1 workflow update; Playground 5 turns; timing 15 turns; a few local runs; instance at min 0, 1 vCPU / 2 GiB) | not yet reported (about $0.10 per instance-hour while running plus about 15 min idle tail per burst; model tokens as on Cloud Run) | — | — | `evals/results/agent_runtime_20261215T105515Z.json`; check Billing → Reports after 24 h |
 | 2026-12-12 | Phase 7B cloud test (worker at min 0, about 30 s of request time; 6 BigQuery jobs: 2 loads (free), 4 queries at 20 MiB billed each, 80 MiB in total; about 60 Agent Retrieval reads; a few dozen Firestore operations; ~130 KB in Cloud Storage; 0 embeddings; image `phase7b-2` push) | not yet reported (expected < $0.01; BigQuery within the free tier) | — | — | BigQuery job metadata, worker logs; check Billing → Reports after 24 h |
 
 Trial guardrails: $50 initial and $150 outer budget (created by owner in
@@ -359,8 +360,10 @@ Token Creator gap (T12).
 ## Phase 11 — managed platform extensions (in progress)
 
 Details in `docs/build-log.md`; designs in
-`architecture/adr/0010-model-armor-screening.md` and
-`architecture/adr/0011-a2a-remote-analytics-agent.md`. Owner enabled the
+`architecture/adr/0010-model-armor-screening.md`,
+`architecture/adr/0011-a2a-remote-analytics-agent.md` and
+`architecture/adr/0012-agent-runtime-read-only-supervisor.md`; Agent
+Runtime operations in `docs/agent-runtime.md`. Owner enabled the
 API, made the template, ran the applies and deploys and asked the UI
 questions; the agent wrote the code and checked read-only.
 
@@ -368,7 +371,7 @@ questions; the agent wrote the code and checked read-only.
 |---|---|---|
 | 1 Model Armor | Real screening with independent enforcement, measured | Template `civic-chat-screen`; message screened before any model call, answer before return; fail policy "proposed". Probe 17/17; 3 UI attacks blocked with 0 model calls (99–136 ms); eval 32/32, `adv-01`/`adv-03` blocked, 0 false positives; median 120 ms per check; $0 |
 | 2 A2A | Private remote agent, authenticated task, typed result, deadline, provenance, SQL guardrails remote | `civic-analytics-a2a` as `civic-analytics`; no token 403, wrong caller 401; SQL correctness 7/7; hop overhead 0.34–0.51 s; warm p50 4.9 s (4.3 s in-process); same tokens and cost; 1 s deadline gave the fixed reply at 1,042 ms |
-| 3 Agent Runtime | Deploy, compare, delete the same day | In progress, kept by owner decision: identity and grants created (Console) and imported into Terraform; `civic-agent-runtime` deployed (second attempt; the first lacked `google-cloud-aiplatform`); Console checks passed: knowledge, analytics, MCP lookup, compound; proposal blocked by the read-only guard (clear wording since the update); managed sessions, traces and metrics work. Updated from GitHub (run 49522105577, revision 2). Timing 15/15 ok, p50 7.9 s, p95 10.7 s (Cloud Run same cases 3.3–6.9 s, except action 10.5 s which creates a proposal). Rollback test and ADR 0012 pending |
+| 3 Agent Runtime | Deploy, compare, delete the same day | In progress, kept by owner decision: identity and grants created (Console) and imported into Terraform; `civic-agent-runtime` deployed (second attempt; the first lacked `google-cloud-aiplatform`); Console checks passed: knowledge, analytics, MCP lookup, compound; proposal blocked by the read-only guard (clear wording since the update); managed sessions, traces and metrics work. Updated from GitHub (run 49522105577, revision 2). Timing 15/15 ok, p50 7.9 s, p95 10.7 s (Cloud Run same cases 3.3–6.9 s, except action 10.5 s which creates a proposal). ADR 0012, `docs/agent-runtime.md`, T14. Not met: rollback untested; kept instead of deleted (owner decision) |
 
 A2A follow-up (owner chose to keep A2A to the end of the project): card
 cache, streaming, `CancelTask` on deadline, remote steps in the trajectory,
@@ -577,9 +580,10 @@ base agent can be inspected ✅.
       kept until project end; ADR 0011 (2026-12-15)
 - [x] Owner: applied the A2A plan (timeout 20 s, deployer grants) and
       deployed the hardening; sql eval rerun 8/8 (2026-12-15)
-- [ ] Phase 11 Step 3: Agent Runtime (kept permanently by owner decision):
-      owner applies the `agent_runtime_enabled` imports, runs
-      `scripts/agent_runtime_deploy.py`, checks the Console; then timing
-      run, `docs/agent-runtime.md`, ADR 0012
+- [x] Phase 11 Step 3: read-only Agent Runtime host deployed, updated from
+      GitHub, timed; ADR 0012, `docs/agent-runtime.md` (2026-12-15)
+- [ ] Agent Runtime rollback test: pin traffic to an earlier runtime
+      revision, query, return to latest (**owner approval**)
+- [ ] Check Billing → Reports for Agent Runtime after 24 h
 - [ ] Later: A2A task store is in memory; needs a shared store before
       `max_instances` > 1

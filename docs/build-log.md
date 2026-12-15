@@ -1595,5 +1595,7 @@ and deploys, the agent writes code and checks read-only.
   Run, same cases in the morning eval (`…054241Z.json`, one run each,
   through the gateway with Model Armor): rag 3,764; sql 4,333; lookup
   6,944; compound 3,256; action 10,499 (creates a real proposal there).
-- Pending: rollback test through runtime revisions; ADR 0012 and the
-  Phase 11 write-up.
+- Write-up: ADR 0012, `docs/agent-runtime.md`, `security.md` T14,
+  `system.md` diagram, runbook section.
+- Pending: rollback test through runtime revisions (owner approval);
+  Billing → Reports after 24 h.

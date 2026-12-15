@@ -25,3 +25,5 @@ Additional:
   [0010](0010-model-armor-screening.md), accepted
 - Analytics specialist as a remote A2A agent —
   [0011](0011-a2a-remote-analytics-agent.md), accepted
+- Read-only supervisor on Agent Runtime beside Cloud Run —
+  [0012](0012-agent-runtime-read-only-supervisor.md), accepted

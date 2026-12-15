@@ -340,6 +340,29 @@ flowchart LR
   supervisor's `chat_turn` log counts only its own tokens; the remote
   agent's are in its `a2a_task` log (the eval adds them by trace ID).
 
+### T14. Agent Runtime host (ADR 0012)
+
+- Who can call it: only Google identities with
+  `aiplatform.reasoningEngines.query`; no end-user sign-in, no API Gateway.
+  — tested (Console and SDK as the owner)
+- No Model Armor on this host: screening lives in the Cloud Run gateway.
+  Acceptable only because the host is read-only and IAM-restricted. — by
+  design
+- Writes: `AGENT_READ_ONLY` makes `propose_mock_ticket` return
+  `read_only_deployment` before any call; no action-service URL is set and
+  `civic-runtime` has no invoker on `civic-action`. — tested (cloud
+  Playground and timing run: refused, nothing sent)
+- Data access: `civic-runtime` reads only the `serving` view, Agent
+  Retrieval and `civic-mcp`; the SQL guardrails run in-process as on Cloud
+  Run. — tested (BigQuery audit log names `civic-runtime`; MCP lookup)
+- Delivery: updates only from a manual `deploy.yaml` run on `main`; the
+  deployer role cannot create, delete or query agents. — tested (run
+  49522105577)
+- Gaps: `user_id` is caller-chosen, so sessions are not bound to a
+  verified user (why proposals stay off); `civic-mcp` logs do not record
+  the caller identity; the image is built and stored by Google outside the
+  project; rollback through runtime revisions is untested.
+
 ## Defence-in-depth summary
 
 | Control | Enforced by | Independent of the model |
@@ -353,6 +376,7 @@ flowchart LR
 | Who can deploy | WIF attribute condition, deployer's resource-scoped roles | Yes |
 | Which messages reach the model | Model Armor verdict before any model call | Yes (a separate classifier) |
 | Who can call the remote agent | Cloud Run IAM, the service's ID-token check | Yes |
+| Who can query the Agent Runtime host; whether it can write | Agent Runtime IAM; `AGENT_READ_ONLY`, no action-service access | Yes |
 
 ## Not in scope or not built
 

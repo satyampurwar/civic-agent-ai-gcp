@@ -1,5 +1,7 @@
 # CivicAgent AI — System Architecture
 
+Design documents with icon diagrams: [hld.md](hld.md), [lld.md](lld.md).
+
 Source of truth: `implementation.md` §2 (Version 2.0). Status labels:
 **planned / local-tested / cloud-tested / optional-not-built**.
 

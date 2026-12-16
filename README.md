@@ -27,7 +27,9 @@ read-only Agent Runtime deployment). See
 | Ingestion | Cloud Storage → Eventarc → Cloud Run worker |
 | Operations | Cloud Logging, Trace, Monitoring; Terraform; GitHub Actions + WIF |
 
-Full diagram: [architecture/system.md](architecture/system.md). Authoritative
+Design documents with icon diagrams: [High-Level Design](architecture/hld.md)
+and [Low-Level Design](architecture/lld.md); flow notes in
+[architecture/system.md](architecture/system.md). Authoritative
 specification: [implementation.md](implementation.md) (Version 2.0).
 
 ## Repository layout

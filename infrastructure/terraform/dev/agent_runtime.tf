@@ -79,21 +79,3 @@ resource "google_service_account_iam_member" "runtime_deployer_act_as" {
   role               = "roles/iam.serviceAccountUser"
   member             = google_service_account.deployer.member
 }
-
-import {
-  for_each = toset(var.agent_runtime_enabled ? ["0"] : [])
-  to       = google_service_account.runtime[0]
-  id       = "projects/${var.project_id}/serviceAccounts/${local.runtime_email}"
-}
-
-import {
-  for_each = local.runtime_roles
-  to       = google_project_iam_member.runtime[each.key]
-  id       = "${var.project_id} ${each.value} serviceAccount:${local.runtime_email}"
-}
-
-import {
-  for_each = toset(var.agent_runtime_enabled ? ["0"] : [])
-  to       = google_cloud_run_v2_service_iam_member.runtime_mcp[0]
-  id       = "projects/${var.project_id}/locations/${var.region}/services/civic-mcp roles/run.invoker serviceAccount:${local.runtime_email}"
-}

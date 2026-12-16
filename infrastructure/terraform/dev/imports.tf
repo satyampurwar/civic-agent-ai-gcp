@@ -1,5 +1,7 @@
-# Adopts the resources created by hand in Phases 1–9. After the first
-# successful apply these blocks are no-ops and can be deleted.
+# Adopts the resources created by hand in Phases 1–11. After the first
+# successful apply these blocks are no-ops and can be deleted. A new project
+# deletes this file (README, "Deploy from scratch"): every import block lives
+# here so nothing else refers to resources that do not exist yet.
 
 locals {
   p = var.project_id
@@ -177,4 +179,29 @@ import {
 import {
   to = google_artifact_registry_repository_iam_member.deployer_writer
   id = "projects/${local.p}/locations/${local.r}/repositories/civic-images roles/artifactregistry.writer serviceAccount:civic-deployer@${local.p}.iam.gserviceaccount.com"
+}
+
+# Model Armor (armor.tf)
+import {
+  to = google_model_armor_template.chat
+  id = "projects/${local.p}/locations/${local.r}/templates/civic-chat-screen"
+}
+
+# Phase 11 Agent Runtime (agent_runtime.tf)
+import {
+  for_each = toset(var.agent_runtime_enabled ? ["0"] : [])
+  to       = google_service_account.runtime[0]
+  id       = "projects/${var.project_id}/serviceAccounts/${local.runtime_email}"
+}
+
+import {
+  for_each = local.runtime_roles
+  to       = google_project_iam_member.runtime[each.key]
+  id       = "${var.project_id} ${each.value} serviceAccount:${local.runtime_email}"
+}
+
+import {
+  for_each = toset(var.agent_runtime_enabled ? ["0"] : [])
+  to       = google_cloud_run_v2_service_iam_member.runtime_mcp[0]
+  id       = "projects/${var.project_id}/locations/${var.region}/services/civic-mcp roles/run.invoker serviceAccount:${local.runtime_email}"
 }

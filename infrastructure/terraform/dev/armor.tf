@@ -51,8 +51,3 @@ resource "google_project_iam_member" "agent_model_armor" {
   role    = "roles/modelarmor.user"
   member  = local.sa_member["civic-agent"]
 }
-
-import {
-  to = google_model_armor_template.chat
-  id = "projects/${local.p}/locations/${local.r}/templates/civic-chat-screen"
-}

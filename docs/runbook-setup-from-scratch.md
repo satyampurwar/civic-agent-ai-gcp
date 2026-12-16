@@ -6,6 +6,10 @@ project. It follows the order the project was actually built in
 exact names Terraform expects, data is loaded with the repository's
 scripts, and Terraform then **adopts** everything with its `import` blocks.
 
+The shorter path, where Terraform creates the infrastructure instead of
+adopting it, is in the README under "Deploy from scratch". This runbook
+records the hand-built route the project actually took.
+
 Read before starting:
 
 - The original project was built mostly in the Console. The `gcloud` / `bq`

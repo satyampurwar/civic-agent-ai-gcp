@@ -23,7 +23,7 @@ read-only Agent Runtime deployment). See
 | Structured analytics | BigQuery authorized views (validated read-only SQL) |
 | Tools | Private MCP server on Cloud Run |
 | State and approvals | Firestore named databases + action policy service |
-| Runtime | Cloud Run (private), later Agent Runtime and A2A |
+| Runtime | Cloud Run (private); A2A analytics agent on Cloud Run; read-only supervisor on Agent Runtime |
 | Ingestion | Cloud Storage → Eventarc → Cloud Run worker |
 | Operations | Cloud Logging, Trace, Monitoring; Terraform; GitHub Actions + WIF |
 
@@ -138,7 +138,8 @@ rm $TF/imports.tf                                      # adopts the original pro
 ```
 
 In `dev.tfvars`, keep the example `import_ids` placeholders (unused without
-`imports.tf`) and add `images` (step 5 sets the tag). Never commit `.env`,
+`imports.tf`), set `a2a_enabled = true` and `agent_runtime_enabled = true`,
+and add `images` and `a2a_image` (step 5 sets the tag). Never commit `.env`,
 `backend.hcl` or `dev.tfvars`.
 
 **4. Data snapshot.** A new download has a new snapshot ID (SHA-256 of the
@@ -171,6 +172,7 @@ IMG=$R-docker.pkg.dev/$P/civic-images/civic-services
 gcloud auth configure-docker $R-docker.pkg.dev
 docker build --platform linux/amd64 -t $IMG:$TAG . && docker push $IMG:$TAG
 # dev.tfvars: images = { civic-agent = "<TAG>", civic-mcp = "<TAG>", civic-action = "<TAG>", civic-ingest-worker = "<TAG>" }
+#             a2a_image = "<TAG>"
 
 gcloud storage cp data/raw/* gs://$P-civic-raw/snapshots/$SNAP/
 bq --location=$R load --source_format=CSV --skip_leading_rows=1 \
@@ -191,8 +193,10 @@ terraform -chdir=$TF import -var-file=dev.tfvars \
 
 **6. Everything else.** Service accounts and roles, datasets and the
 authorized view, Firestore databases and TTLs, the Agent Retrieval
-collection, Model Armor, the four Cloud Run services, invoker grants,
-Eventarc, API Gateway, monitoring and GitHub WIF:
+collection, Model Armor, the four Cloud Run services, the A2A analytics
+agent (`civic-analytics-a2a` as `civic-analytics`, with civic-agent set to
+`ANALYTICS_BACKEND=a2a`), the Agent Runtime identity `civic-runtime` and its
+grants, invoker grants, Eventarc, API Gateway, monitoring and GitHub WIF:
 
 ```bash
 terraform -chdir=$TF plan -var-file=dev.tfvars -out=tfplan
@@ -225,7 +229,21 @@ gcloud iam service-accounts remove-iam-policy-binding civic-ingest@$P.iam.gservi
 uv run python scripts/verify_retrieval.py
 ```
 
-**8. Verify.**
+**8. Agent Runtime.** Creates the read-only supervisor agent `civic-agent-runtime`
+(runs as `civic-runtime`, scales to zero; [ADR 0012](architecture/adr/0012-agent-runtime-read-only-supervisor.md)).
+The script copies its settings from the live civic-agent service, so it
+runs after step 6. The first create takes 5–10 minutes; later updates go
+through the deploy workflow.
+
+```bash
+uv run python scripts/agent_runtime_deploy.py --dry-run
+uv run python scripts/agent_runtime_deploy.py
+```
+
+**9. Verify.** Every analytics question through civic-agent goes over A2A
+to `civic-analytics-a2a`; `agent_runtime_query.py` sends five comparison
+eval prompts straight to the Agent Runtime agent (results in
+`evals/results/`).
 
 ```bash
 GATEWAY_HOST=$(gcloud api-gateway gateways describe civic-gw --location=$R --format='value(defaultHostname)')
@@ -233,21 +251,20 @@ uv run python scripts/verify_cloud_run.py --suffix $N.$R.run.app --gateway $GATE
   --approver <APPROVER_EMAIL> --user-a <USER_A_EMAIL> --user-b <USER_B_EMAIL>
 uv run python scripts/eval_cases.py --gateway $GATEWAY_HOST --user <USER_A_EMAIL> \
   --suffix $N.$R.run.app --approver <APPROVER_EMAIL>
+uv run python scripts/agent_runtime_query.py
 ```
 
-**9. Deploys from GitHub.** Repository → Settings → Secrets and variables →
+Expected: Cloud Run → civic-analytics-a2a → Logs shows the delegated
+requests; the Agent Runtime agent answers questions and refuses drafts in
+one sentence.
+
+**10. Deploys from GitHub.** Repository → Settings → Secrets and variables →
 Actions → Variables: `GCP_PROJECT_ID`, `GCP_REGION=us-central1`,
 `WIF_PROVIDER=projects/<N>/locations/global/workloadIdentityPools/github/providers/github-actions`,
 `DEPLOYER_SA=civic-deployer@<P>.iam.gserviceaccount.com`, `GATEWAY_HOST`.
-Then Actions → **Deploy (dev)** → Run workflow on `main`.
-
-**10. Optional extensions.**
-
-- A2A analytics agent: `a2a_enabled = true` and `a2a_image = "<TAG>"` in
-  `dev.tfvars`, then plan and apply.
-- Read-only Agent Runtime: `agent_runtime_enabled = true`, plan and apply,
-  then `uv run python scripts/agent_runtime_deploy.py`
-  ([docs/agent-runtime.md](docs/agent-runtime.md)).
+Then Actions → **Deploy (dev)** → Run workflow on `main` with the default
+services (all five, including `civic-analytics-a2a`) and `agent_runtime`
+ticked.
 
 Teardown: delete the project. Terraform protects the data resources with
 `deletion_policy = "PREVENT"` and will not destroy them.

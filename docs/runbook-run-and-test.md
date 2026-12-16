@@ -192,10 +192,10 @@ writes one synthetic mock ticket to the `actions` database.
 
 The first message after idle takes 10–20 s while Cloud Run starts from zero.
 
-## 6. Agent Runtime (optional, read-only)
+## 6. Agent Runtime (read-only)
 
-If the read-only supervisor is deployed (`docs/agent-runtime.md`):
-Console → Vertex AI → Agent Platform → Agents → `civic-supervisor` →
+The read-only supervisor (`docs/agent-runtime.md`):
+Console → Vertex AI → Agent Platform → Agents → `civic-agent-runtime` →
 **Playground**, or:
 
 ```bash

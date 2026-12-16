@@ -421,12 +421,15 @@ Repository and owner IDs: `gh api repos/<OWNER>/<REPO> --jq '.id, .owner.id'`.
 
 Push to `main`, wait for **Actions → CI**, then **Actions → Deploy (dev) →
 Run workflow** on `main` with services `civic-agent civic-mcp civic-action
-civic-ingest-worker` (add `civic-analytics-a2a` after step 15). The run
+civic-ingest-worker`; after step 15, deploy with all five services
+(including `civic-analytics-a2a`) and `agent_runtime` ticked. The run
 builds `git-<sha12>`, rolls each service, smoke-tests (private services
 refuse unauthenticated calls; the gateway returns 401) and rolls back on
 failure.
 
-## 15. Phase 11 extensions (optional)
+## 15. A2A analytics agent and Agent Runtime (required)
+
+Both are part of the final architecture; do them before verifying.
 
 - **A2A analytics agent** (ADR 0011): in `dev.tfvars` set
   `a2a_enabled = true`, `a2a_image = "git-<sha12>"` (a tag already pushed),
@@ -445,7 +448,7 @@ failure.
   uv run --system-certs python scripts/agent_runtime_deploy.py     # 5–10 min
   ```
 
-  Later updates: the deploy workflow's "Update Agent Runtime" option.
+  Later updates: tick `agent_runtime` when running the deploy workflow.
 
 ## 16. Verify end to end
 
@@ -456,9 +459,10 @@ uv run --system-certs python scripts/verify_cloud_run.py \
 uv run --system-certs python scripts/eval_cases.py \
   --gateway $GATEWAY_HOST --user <USER_A_EMAIL> \
   --suffix $N.$R.run.app --approver <APPROVER_EMAIL>
+uv run --system-certs python scripts/agent_runtime_query.py
 ```
 
-Both prompt for the Identity Platform API key and user passwords if not in
+The first two prompt for the Identity Platform API key and user passwords if not in
 the environment (`IDENTITY_PLATFORM_API_KEY`, `CIVIC_USER_A_PASSWORD`,
 `CIVIC_USER_B_PASSWORD`). `verify_cloud_run.py` creates one synthetic mock
 proposal and ticket. Then try the UIs: `docs/runbook-run-and-test.md`.

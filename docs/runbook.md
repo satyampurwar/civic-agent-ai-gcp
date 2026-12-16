@@ -6,6 +6,9 @@ queries. Any step marked **owner approval** changes cloud state (IAM,
 traffic, deletion, provider settings) and is done by the owner, normally in
 the Console.
 
+Setting up from scratch: `docs/runbook-setup-from-scratch.md`. Running the
+UIs and trying the agent: `docs/runbook-run-and-test.md`.
+
 ## First look for any failure
 
 1. Get the trace ID: every `/chat` response and error carries `trace_id`

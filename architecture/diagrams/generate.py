@@ -1369,7 +1369,9 @@ def lld_universal() -> None:
         logs >> flow(color=OPS) >> mon
 
         with cluster("Delivery", "#fef7e0"):
-            deploy = GithubActions("deploy.yaml\nCI → build git-<sha12>\n→ smoke → rollback")
+            deploy = GithubActions(
+                "deploy.yaml\nCI → build git-<sha12>\n→ smoke → rollback"
+            )
             wif = gcp("workload_identity_pool", "WIF → civic-deployer\n1 h token")
             registry = gcp("artifact_registry", "civic-images\nimmutable tags")
             rt_deploy = Python("agent_runtime_deploy.py\n--update-only")
